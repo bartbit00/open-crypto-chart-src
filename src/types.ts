@@ -1,0 +1,135 @@
+/**
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+
+ * http://www.apache.org/licenses/LICENSE-2.0
+
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { KLineData, Styles, DeepPartial } from 'klinecharts'
+
+export interface ExtendedKLineData extends KLineData {
+  takerBuyVolume?: number
+}
+
+export interface SymbolInfo {
+  ticker: string
+  name?: string
+  shortName?: string
+  exchange?: string
+  market?: string
+  pricePrecision?: number
+  volumePrecision?: number
+  mintick?: number
+  priceCurrency?: string
+  type?: string
+  logo?: string
+}
+
+export interface Period {
+  multiplier: number
+  timespan: string
+  text: string
+}
+
+export type DatafeedSubscribeCallback = (data: ExtendedKLineData) => void
+
+export interface Datafeed {
+  searchSymbols (search?: string): Promise<SymbolInfo[]>
+  getHistoryKLineData (symbol: SymbolInfo, period: Period, from: number, to: number): Promise<ExtendedKLineData[]>
+  subscribe (symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback): void
+  unsubscribe (symbol: SymbolInfo, period: Period): void
+}
+
+export interface ReferralExchange {
+  id: string
+  name: string
+  takerFeePct: number
+  makerFeePct: number
+  paybackPct: number
+  referralCode?: string
+  signupUrl?: string
+  uidGuideUrl?: string
+  note?: string
+}
+
+export interface BonusEventPreset {
+  id: string
+  exchange: string
+  title: string
+  depositUsdt: number
+  bonusUsdt: number
+  reqVolumeUsdt: number
+  lossCoverPct: number
+  takerFeePct: number
+  paybackPct: number
+  signupUrl?: string
+}
+
+export interface PriceAlertItem {
+  id: string
+  ticker: string
+  exchange: string
+  condition: 'above' | 'below'
+  targetPrice: number
+  note?: string
+  triggered?: boolean
+  createdAt: number
+}
+
+export interface ReferralPluginOptions {
+  enabled?: boolean
+  defaultMargin?: number
+  defaultLeverage?: number
+  defaultMonthlyTurnover?: number
+  exchanges?: ReferralExchange[]
+  eventPresets?: BonusEventPreset[]
+  telegramWebhookUrl?: string
+  onJoinClick?: (exchange: ReferralExchange) => void
+  onCopyCode?: (exchange: ReferralExchange) => void
+  onUidGuideClick?: (exchange: ReferralExchange) => void
+}
+
+export interface ChartProOptions {
+  container: string | HTMLElement
+  styles?: DeepPartial<Styles>
+  watermark?: string | Node
+  theme?: string
+  locale?: string
+  drawingBarVisible?: boolean
+  symbol: SymbolInfo
+  period: Period
+  periods?: Period[]
+  timezone?: string
+  mainIndicators?: string[]
+  subIndicators?: string[]
+  datafeed: Datafeed
+  storageKey?: string
+  referral?: ReferralPluginOptions
+  toolbarExtraSlot?: (container: HTMLElement) => void
+  onWorkspaceChange?: (state: { symbol: SymbolInfo, period: Period, mainIndicators: string[], subIndicators: Record<string, string>, theme: string }) => void
+}
+
+export interface ChartPro {
+  setTheme(theme: string): void
+  getTheme(): string
+  setStyles(styles: DeepPartial<Styles>): void
+  getStyles(): Styles
+  setLocale(locale: string): void
+  getLocale(): string
+  setTimezone(timezone: string): void
+  getTimezone(): string
+  setSymbol(symbol: SymbolInfo): void
+  getSymbol(): SymbolInfo
+  setPeriod(period: Period): void
+  getPeriod(): Period
+  exportDrawings(): string
+  importDrawings(json: string): number
+  clearDrawings(): void
+}

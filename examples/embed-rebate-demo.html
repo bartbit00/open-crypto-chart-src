@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>정적 웹사이트 임베드 데모 — 차트 + 셀퍼럴</title>
+    <link rel="stylesheet" href="../dist-standalone/open-crypto-chart.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #0d1117;
+        color: #e6edf3;
+        font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif;
+      }
+      .site-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 24px;
+        border-bottom: 1px solid #262c36;
+        background: #161b22;
+      }
+      .site-header h1 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .site-header .badge {
+        font-size: 12px;
+        color: #10b981;
+        border: 1px solid rgba(16, 185, 129, 0.4);
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+      .wrap {
+        max-width: 1320px;
+        margin: 20px auto;
+        padding: 0 20px;
+      }
+      #embedded-chart {
+        width: 100%;
+        height: 76vh;
+        border: 1px solid #262c36;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <h1>RebatePro / 자체 웹사이트 임베드 예시</h1>
+      <span class="badge">단일 UMD 스크립트 10줄 연동</span>
+    </header>
+    <main class="wrap">
+      <div id="embedded-chart"></div>
+    </main>
+
+    <script src="../dist-standalone/open-crypto-chart.umd.js"></script>
+    <script>
+      const { KLineChartPro, BinanceDatafeed } = window.OpenCryptoChart;
+
+      new KLineChartPro({
+        container: 'embedded-chart',
+        theme: 'dark',
+        locale: 'ko-KR',
+        timezone: 'Asia/Seoul',
+        symbol: {
+          ticker: 'BTCUSDT',
+          shortName: 'BTCUSDT.P',
+          exchange: 'BINANCE_PERP',
+          pricePrecision: 1,
+          volumePrecision: 3,
+          mintick: 0.1,
+          priceCurrency: 'USDT'
+        },
+        period: { multiplier: 15, timespan: 'minute', text: '15m' },
+        mainIndicators: ['SQZ4H_GUIDE'],
+        subIndicators: ['VOL'],
+        datafeed: new BinanceDatafeed(),
+        storageKey: 'rebate-site-chart',
+        referral: {
+          enabled: true,
+          defaultMargin: 10000,
+          defaultLeverage: 5,
+          defaultMonthlyTurnover: 30,
+          exchanges: [
+            {
+              id: 'my-binance',
+              name: 'Binance (제휴 슬롯)',
+              takerFeePct: 0.05,
+              makerFeePct: 0.02,
+              paybackPct: 30,
+              referralCode: 'PARTNER_CODE',
+              signupUrl: 'https://example.com/signup'
+            },
+            {
+              id: 'my-okx',
+              name: 'OKX (제휴 슬롯)',
+              takerFeePct: 0.05,
+              makerFeePct: 0.02,
+              paybackPct: 45,
+              referralCode: 'OKX_CODE',
+              signupUrl: 'https://example.com/okx'
+            }
+          ]
+        }
+      });
+    </script>
+  </body>
+</html>

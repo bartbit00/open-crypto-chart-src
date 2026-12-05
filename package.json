@@ -1,0 +1,49 @@
+{
+  "name": "@open-crypto/klinecharts-pro",
+  "version": "0.2.0",
+  "description": "Open-source crypto chart terminal and embeddable TradingView alternative based on KLineChart Pro.",
+  "type": "module",
+  "main": "./dist/klinecharts-pro.umd.js",
+  "module": "./dist/klinecharts-pro.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/klinecharts-pro.js",
+      "require": "./dist/klinecharts-pro.umd.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./style.css": "./dist/klinecharts-pro.css"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist/",
+    "dist-standalone/",
+    "dist-app/"
+  ],
+  "license": "Apache-2.0",
+  "private": false,
+  "scripts": {
+    "dev": "vite --config vite.app.config.ts",
+    "preview": "vite preview --config vite.app.config.ts --port 4173",
+    "build:lib": "tsc --noEmit && vite build --config vite.config.ts && vite build --config vite.standalone.config.ts",
+    "build:app": "vite build --config vite.app.config.ts",
+    "build": "npm run build:lib && npm run build:app",
+    "deploy": "bash scripts/deploy-pages.sh",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/lodash": "^4.17.7",
+    "less": "^4.2.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vite-plugin-solid": "^2.10.2",
+    "vitest": "^2.1.5"
+  },
+  "dependencies": {
+    "klinecharts": "9.8.12",
+    "lodash": "^4.17.21",
+    "solid-js": "^1.8.22"
+  }
+}

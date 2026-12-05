@@ -1,0 +1,124 @@
+.klinecharts-pro-context-menu {
+  position: fixed;
+  z-index: 200;
+  min-width: 248px;
+  max-width: 310px;
+  padding: 6px;
+  border-radius: 8px;
+  background-color: var(--klinecharts-pro-popover-background-color, #1e222d);
+  color: var(--klinecharts-pro-text-color, #e2e8f0);
+  border: 1px solid var(--klinecharts-pro-border-color, #2a2e39);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  font-size: 12px;
+  user-select: none;
+
+  .ctx-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    color: var(--klinecharts-pro-text-second-color, #94a3b8);
+
+    .ctx-badge {
+      font-weight: 600;
+      color: var(--klinecharts-pro-text-color, #e2e8f0);
+    }
+  }
+
+  .ctx-colors {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 6px;
+
+    .ctx-color-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.12s ease;
+
+      &:hover {
+        transform: scale(1.16);
+      }
+    }
+  }
+
+  .ctx-divider {
+    height: 1px;
+    margin: 4px 4px;
+    background-color: var(--klinecharts-pro-border-color, #2a2e39);
+    opacity: 0.7;
+  }
+
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--klinecharts-pro-text-color, #e2e8f0);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background-color: var(--klinecharts-pro-hover-background-color, rgba(255, 255, 255, 0.08));
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    &.danger:not(:disabled) {
+      color: #f87171;
+    }
+
+    .ctx-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ctx-shortcut {
+      flex-shrink: 0;
+      font-size: 11px;
+      color: var(--klinecharts-pro-text-second-color, #94a3b8);
+    }
+  }
+}
+
+.klinecharts-pro-goto-realtime {
+  position: absolute;
+  right: 76px;
+  bottom: 36px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--klinecharts-pro-border-color, #2a2e39);
+  background-color: var(--klinecharts-pro-popover-background-color, rgba(30, 34, 45, 0.92));
+  color: var(--klinecharts-pro-text-color, #e2e8f0);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: background-color 0.15s ease, transform 0.12s ease;
+
+  &:hover {
+    background-color: var(--klinecharts-pro-primary-color, #1677ff);
+    color: #ffffff;
+    border-color: transparent;
+    transform: translateY(-1px);
+  }
+}

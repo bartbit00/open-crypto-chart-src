@@ -1,0 +1,96 @@
+/**
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+
+ * http://www.apache.org/licenses/LICENSE-2.0
+
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { registerOverlay } from 'klinecharts'
+
+import overlays from './extension'
+import {
+  registerCustomIndicators,
+  CUSTOM_COIN_INDICATORS,
+  DERIVATIVE_SUB_INDICATORS
+} from './indicators'
+
+import DefaultDatafeed from './DefaultDatafeed'
+import BinanceDatafeed from './datafeed/BinanceDatafeed'
+import MultiExchangeDatafeed, {
+  DEFAULT_CRYPTO_SYMBOLS,
+  fetchLiveMarketSummary,
+  fetchUsdKrwRate
+} from './datafeed/MultiExchangeDatafeed'
+import KLineChartPro from './KLineChartPro'
+import { calculatePayback, DEFAULT_REFERRAL_EXCHANGES } from './plugins/referralCalc'
+import { calculateEventRealRoi, DEFAULT_EVENT_PRESETS } from './plugins/eventRoiCalc'
+import {
+  loadWorkspaceState,
+  saveWorkspaceState,
+  exportDrawingsJson,
+  parseImportedDrawingsJson
+} from './storage/drawingStorage'
+
+import { load } from './i18n'
+
+import {
+  Datafeed,
+  ExtendedKLineData,
+  SymbolInfo,
+  Period,
+  DatafeedSubscribeCallback,
+  ChartProOptions,
+  ChartPro,
+  ReferralExchange,
+  BonusEventPreset,
+  PriceAlertItem,
+  ReferralPluginOptions
+} from './types'
+
+import './index.less'
+
+overlays.forEach(o => { registerOverlay(o) })
+registerCustomIndicators()
+
+export {
+  DefaultDatafeed,
+  BinanceDatafeed,
+  MultiExchangeDatafeed,
+  DEFAULT_CRYPTO_SYMBOLS,
+  DEFAULT_REFERRAL_EXCHANGES,
+  DEFAULT_EVENT_PRESETS,
+  CUSTOM_COIN_INDICATORS,
+  DERIVATIVE_SUB_INDICATORS,
+  KLineChartPro,
+  registerCustomIndicators,
+  calculatePayback,
+  calculateEventRealRoi,
+  fetchLiveMarketSummary,
+  fetchUsdKrwRate,
+  loadWorkspaceState,
+  saveWorkspaceState,
+  exportDrawingsJson,
+  parseImportedDrawingsJson,
+  load as loadLocales
+}
+
+export type {
+  Datafeed,
+  ExtendedKLineData,
+  SymbolInfo,
+  Period,
+  DatafeedSubscribeCallback,
+  ChartProOptions,
+  ChartPro,
+  ReferralExchange,
+  BonusEventPreset,
+  PriceAlertItem,
+  ReferralPluginOptions
+}

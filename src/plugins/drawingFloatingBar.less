@@ -1,0 +1,75 @@
+.klinecharts-pro-floating-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--klinecharts-pro-border-color);
+  background: var(--klinecharts-pro-popover-background-color);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+
+  .color-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .color-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    cursor: pointer;
+    padding: 0;
+
+    &:hover {
+      transform: scale(1.18);
+    }
+  }
+
+  .divider {
+    width: 1px;
+    height: 16px;
+    background: var(--klinecharts-pro-border-color);
+  }
+
+  .btn-group {
+    display: flex;
+    gap: 3px;
+  }
+
+  .tool-btn {
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--klinecharts-pro-text-color);
+    font-size: 11px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--klinecharts-pro-hover-background-color);
+    }
+
+    &.danger {
+      color: #f23645;
+    }
+  }
+
+  .note-input {
+    width: 150px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--klinecharts-pro-border-color);
+    background: transparent;
+    color: var(--klinecharts-pro-text-color);
+    font-size: 11px;
+    outline: none;
+  }
+}
