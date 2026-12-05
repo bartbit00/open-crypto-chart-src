@@ -37,6 +37,7 @@ export interface PeriodBarProps {
   replayActive?: boolean
   onReplayClick?: () => void
   onShortcutClick?: () => void
+  onShareClick?: () => void
   onExtraSlotMount?: (el: HTMLElement) => void
 }
 
@@ -183,6 +184,17 @@ const PeriodBar: Component<PeriodBarProps> = props => {
             <path d="M10 1.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zm0 15.2A6.7 6.7 0 1 1 10 3.3a6.7 6.7 0 0 1 0 13.4zm.7-9.8V5.5H9.3v1.4c-1.3.2-2.2 1-2.2 2.2 0 1.3 1 1.9 2.5 2.3 1.2.3 1.6.6 1.6 1.2 0 .6-.6 1-1.4 1-.9 0-1.6-.4-2-.9l-1 1.1c.6.6 1.4 1 2.3 1.1v1.4h1.4v-1.4c1.4-.2 2.3-1 2.3-2.3 0-1.4-1-2-2.6-2.4-1.1-.3-1.5-.6-1.5-1.1 0-.5.5-.9 1.2-.9.8 0 1.3.3 1.7.7l1-1.1c-.5-.5-1.2-.8-1.9-.9z"/>
           </svg>
           <span>{i18n('referral_calc', props.locale)}</span>
+        </div>
+      </Show>
+      <Show when={props.onShareClick}>
+        <div
+          class='item tools'
+          title="작도 포함 차트 링크·이미지 공유 (Alt+U)"
+          onClick={() => props.onShareClick?.()}>
+          <svg viewBox="0 0 20 20">
+            <path d="M15 13.5a2.99 2.99 0 0 0-2.36 1.15l-5.3-2.65a3.05 3.05 0 0 0 0-1.99l5.3-2.65a3 3 0 1 0-.64-1.86c0 .23.03.45.08.66L6.78 8.81a3 3 0 1 0 0 4.38l5.3 2.65c-.05.21-.08.43-.08.66a3 3 0 1 0 3-3z"/>
+          </svg>
+          <span>공유</span>
         </div>
       </Show>
       <Show when={props.onShortcutClick}>

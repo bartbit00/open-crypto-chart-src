@@ -32,6 +32,12 @@ import {
   inferAlertCondition
 } from '../src/plugins/contextMenuHelpers'
 import { getNormalizedKey, parseQuickPeriodInput } from '../src/plugins/shortcutHelpers'
+import {
+  buildShareUrl,
+  decodeSharedChartState,
+  encodeSharedChartState,
+  extractShareTokenFromHash
+} from '../src/plugins/shareChartHelpers'
 
 function makeBars15m (count: number, baseTs = Date.UTC(2026, 8, 1, 0, 0, 0)): KLineData[] {
   const step = 15 * 60 * 1000
@@ -365,5 +371,59 @@ describe('v1.0 Catch-up Upgrades: Derivatives, Multi-Exchange, Undo, Event Real-
     expect(parseQuickPeriodInput('1M', available)?.period).toEqual({ multiplier: 1, timespan: 'month', text: '1M' })
     expect(parseQuickPeriodInput('0', available)).toBeNull()
     expect(parseQuickPeriodInput('abc', available)).toBeNull()
+  })
+
+  it('compresses and round-trips shared chart drawings, Korean notes, indicators, and share URLs', async () => {
+    const t0 = Date.UTC(2026, 11, 5, 4, 0, 0)
+    const token = await encodeSharedChartState({
+      symbol: { ticker: 'BTCUSDT.P', shortName: 'BTCUSDT.P', exchange: 'BINANCE_PERP', pricePrecision: 1 },
+      period: { multiplier: 4, timespan: 'hour', text: '4H' },
+      mainIndicators: ['WYCKOFF_STRUCT', 'VRVP'],
+      subIndicators: ['VOL', 'CVD_SUB'],
+      yAxisType: 'log',
+      drawings: [
+        {
+          id: 'ov_1',
+          name: 'textNote',
+          points: [{ rawTimestamp: t0, value: 98500.5 }],
+          extendData: { text: '지지선 리테스트 롱 진입' }
+        },
+        {
+          id: 'ov_2',
+          name: 'longPosition',
+          points: [
+            { rawTimestamp: t0, value: 98500 },
+            { rawTimestamp: t0 + 3600000, value: 97000 },
+            { rawTimestamp: t0 + 3600000, value: 103000 }
+          ]
+        }
+      ]
+    })
+
+    expect(token.startsWith('z.') || token.startsWith('u.')).toBe(true)
+
+    // 로컬(127.0.0.1)에서 복사해도 친구용 공개 GitHub Pages 도메인으로 변환
+    const localBuilt = buildShareUrl(token, {
+      origin: 'http://127.0.0.1:4173',
+      pathname: '/',
+      hostname: '127.0.0.1'
+    })
+    expect(localBuilt.startsWith('https://bartbit00.github.io/crypto-chart/#share=')).toBe(true)
+
+    const extracted = extractShareTokenFromHash(`#share=${token}`)
+    expect(extracted).toBe(token)
+
+    const decoded = await decodeSharedChartState(extracted!)
+    expect(decoded).not.toBeNull()
+    expect(decoded!.symbol.ticker).toBe('BTCUSDT.P')
+    expect(decoded!.period.text).toBe('4H')
+    expect(decoded!.mainIndicators).toEqual(['WYCKOFF_STRUCT', 'VRVP'])
+    expect(decoded!.subIndicators).toEqual(['VOL', 'CVD_SUB'])
+    expect(decoded!.yAxisType).toBe('log')
+    expect(decoded!.drawings).toHaveLength(2)
+    expect(decoded!.drawings[0].extendData).toEqual({ text: '지지선 리테스트 롱 진입' })
+    expect(decoded!.drawings[1].points[2].value).toBe(103000)
+
+    expect(await decodeSharedChartState('invalid-token')).toBeNull()
   })
 })

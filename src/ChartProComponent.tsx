@@ -40,6 +40,13 @@ import ChartContextMenu, { ChartContextMenuState, YAxisScaleType } from './plugi
 import { buildInstantPositionPoints } from './plugins/contextMenuHelpers'
 import { QuickPeriodHud, ShortcutHelpModal } from './plugins/shortcutModal'
 import { getNormalizedKey, parseQuickPeriodInput } from './plugins/shortcutHelpers'
+import ShareChartModal from './plugins/shareModal'
+import {
+  buildShareUrl,
+  decodeSharedChartState,
+  encodeSharedChartState,
+  extractShareTokenFromHash
+} from './plugins/shareChartHelpers'
 import {
   evaluatePriceAlerts,
   loadPriceAlerts,
@@ -140,6 +147,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [symbolSearchModalVisible, setSymbolSearchModalVisible] = createSignal(false)
   const [symbolSearchInitialQuery, setSymbolSearchInitialQuery] = createSignal('')
   const [shortcutModalVisible, setShortcutModalVisible] = createSignal(false)
+  const [shareModalState, setShareModalState] = createSignal<{
+    visible: boolean
+    url: string
+    pngDataUrl: string
+    drawingCount: number
+  }>({ visible: false, url: '', pngDataUrl: '', drawingCount: 0 })
   const [quickPeriodText, setQuickPeriodText] = createSignal('')
   const [magnetMode, setMagnetMode] = createSignal<'normal' | 'weak_magnet' | 'strong_magnet'>('normal')
   const [drawingsVisible, setDrawingsVisible] = createSignal(true)
@@ -481,6 +494,104 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   }
 
+  const openShareModal = async () => {
+    try {
+      const drawings = syncSavedSnapshot(false)
+      const token = await encodeSharedChartState({
+        symbol: symbol(),
+        period: period(),
+        mainIndicators: mainIndicators(),
+        subIndicators: Object.keys(subIndicators()),
+        yAxisType: yAxisType(),
+        drawings
+      })
+      const url = buildShareUrl(token)
+      let pngDataUrl = ''
+      try {
+        pngDataUrl = widget
+          ? widget.getConvertPictureUrl(true, 'png', theme() === 'dark' ? '#131722' : '#ffffff')
+          : ''
+      } catch {
+        pngDataUrl = ''
+      }
+      setShareModalState({
+        visible: true,
+        url,
+        pngDataUrl,
+        drawingCount: drawings.length
+      })
+    } catch {
+      showToast('공유 링크 생성 중 오류가 발생했습니다')
+    }
+  }
+
+  const applyIncomingShareHash = async () => {
+    if (typeof window === 'undefined') return
+    const paneEl = (widgetRef as HTMLElement | undefined)?.closest('.oc-pane')
+    if (paneEl && !paneEl.classList.contains('active')) return
+
+    const token = extractShareTokenFromHash(window.location.hash)
+    if (!token) return
+    const shared = await decodeSharedChartState(token)
+    if (!shared) return
+
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    } catch {}
+
+    const prevExisting = loadDrawingsFromStorage(props.storageKey, shared.symbol)
+    if (prevExisting.length > 0) undoStack.push(prevExisting)
+    saveDrawingsToStorage(props.storageKey, shared.symbol, shared.drawings)
+
+    if (shared.yAxisType) {
+      applyYAxisScaleType(shared.yAxisType)
+    }
+
+    // 지표 동기화
+    const extendData = buildExtendData(shared.symbol, shared.period)
+    const curMain = [...mainIndicators()]
+    for (const m of curMain) {
+      if (!shared.mainIndicators.includes(m)) {
+        widget?.removeIndicator('candle_pane', m)
+      }
+    }
+    for (const m of shared.mainIndicators) {
+      if (!curMain.includes(m)) {
+        createIndicator(widget, m, true, { id: 'candle_pane' }, extendData)
+      }
+    }
+    setMainIndicators([...shared.mainIndicators])
+
+    const curSub = { ...subIndicators() }
+    for (const [name, paneId] of Object.entries(curSub)) {
+      if (!shared.subIndicators.includes(name)) {
+        widget?.removeIndicator(paneId, name)
+        delete curSub[name]
+      }
+    }
+    for (const name of shared.subIndicators) {
+      if (!curSub[name]) {
+        const paneId = createIndicator(widget, name, true, undefined, extendData)
+        if (paneId) curSub[name] = paneId
+      }
+    }
+    setSubIndicators(curSub)
+
+    const curSym = symbol()
+    const curPer = period()
+    const sameSym = curSym.ticker === shared.symbol.ticker && (curSym.exchange ?? 'BINANCE_PERP') === (shared.symbol.exchange ?? 'BINANCE_PERP')
+    const samePer = curPer.multiplier === shared.period.multiplier && curPer.timespan === shared.period.timespan
+
+    if (!sameSym) setSymbol(shared.symbol)
+    if (!samePer) setPeriod(shared.period)
+    if (sameSym && samePer && currentBars.length > 0) {
+      applyDrawingsSnapshot(shared.drawings, currentBars, false)
+    }
+
+    const symLabel = shared.symbol.shortName ?? shared.symbol.ticker
+    showToast(`📨 공유받은 차트(${symLabel} · ${shared.period.text}, 작도 ${shared.drawings.length}개)를 불러왔습니다`)
+  }
+
   const toggleDrawingBar = async () => {
     try {
       await startTransition(() => setDrawingBarVisible(!drawingBarVisible()))
@@ -664,7 +775,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       settingModalVisible() ||
       indicatorSettingModalParams().visible ||
       screenshotUrl().length > 0 ||
-      shortcutModalVisible()
+      shortcutModalVisible() ||
+      shareModalState().visible
 
     if (otherModalOpen) {
       if (e.key === 'Escape') {
@@ -676,6 +788,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         setIndicatorSettingModalParams({ visible: false, indicatorName: '', paneId: '', calcParams: [] })
         setScreenshotUrl('')
         setShortcutModalVisible(false)
+        setShareModalState(prev => ({ ...prev, visible: false }))
       }
       return
     }
@@ -840,6 +953,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         captureChartScreenshot()
         return
       }
+      if (normKey === 'u') {
+        e.preventDefault()
+        openShareModal()
+        return
+      }
 
       const shortcutMap: Record<string, string> = {
         h: 'horizontalStraightLine',
@@ -935,6 +1053,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     registerCustomIndicators()
     window.addEventListener('resize', documentResize)
     window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('hashchange', applyIncomingShareHash)
+    applyIncomingShareHash()
 
     widget = init(widgetRef!, {
       customApi: {
@@ -1083,6 +1203,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     props.datafeed.unsubscribe(symbol(), period())
     window.removeEventListener('resize', documentResize)
     window.removeEventListener('keydown', handleKeyDown)
+    window.removeEventListener('hashchange', applyIncomingShareHash)
     dispose(widgetRef!)
   })
 
@@ -1284,6 +1405,17 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       <Show when={shortcutModalVisible()}>
         <ShortcutHelpModal onClose={() => setShortcutModalVisible(false)} />
       </Show>
+      <Show when={shareModalState().visible}>
+        <ShareChartModal
+          symbolLabel={symbol().shortName ?? symbol().ticker}
+          periodText={period().text}
+          drawingCount={shareModalState().drawingCount}
+          shareUrl={shareModalState().url}
+          pngDataUrl={shareModalState().pngDataUrl}
+          onCopied={msg => showToast(msg)}
+          onClose={() => setShareModalState(prev => ({ ...prev, visible: false }))}
+        />
+      </Show>
       <Show when={quickPeriodText().length > 0}>
         <QuickPeriodHud
           value={quickPeriodText()}
@@ -1402,6 +1534,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         onTimezoneClick={() => { setTimezoneModalVisible((visible => !visible)) }}
         onSettingClick={() => { setSettingModalVisible((visible => !visible)) }}
         onScreenshotClick={captureChartScreenshot}
+        onShareClick={openShareModal}
         onShortcutClick={() => setShortcutModalVisible(true)}
       />
       <Show when={replayActive()}>
@@ -1585,6 +1718,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onClearDrawings={clearDrawings}
           onOpenSettings={() => setSettingModalVisible(true)}
           onOpenShortcuts={() => setShortcutModalVisible(true)}
+          onShareChart={openShareModal}
           onOverlayColorChange={(overlayId, color) => {
             widget?.overrideOverlay({
               id: overlayId,

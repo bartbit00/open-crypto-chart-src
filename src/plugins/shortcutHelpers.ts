@@ -64,7 +64,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Alt', 'E'], description: '바 리플레이 시작 / 종료 (또는 Alt+Shift+R)' },
       { keys: ['Space'], description: '리플레이 재생 / 일시정지 (리플레이 중)' },
       { keys: ['[ / ]'], description: '리플레이 이전 봉 / 다음 봉 한 칸씩 이동' },
-      { keys: ['Alt', 'I'], description: '차트 스냅샷 캡처 (또는 Cmd+Shift+S)' }
+      { keys: ['Alt', 'I'], description: '차트 스냅샷 캡처 (또는 Cmd+Shift+S)' },
+      { keys: ['Alt', 'U'], description: '작도 포함 차트 링크·이미지 공유 모달 열기' }
     ]
   },
   {

@@ -64,6 +64,7 @@ export interface ChartContextMenuProps {
   onClearDrawings: () => void
   onOpenSettings: () => void
   onOpenShortcuts?: () => void
+  onShareChart?: () => void
   onOverlayColorChange: (overlayId: string, color: string) => void
   onOverlayStyleChange: (overlayId: string, style: 'solid' | 'dashed') => void
   onOverlayToggleLock: (overlayId: string) => void
@@ -339,6 +340,12 @@ const ChartContextMenu: Component<ChartContextMenuProps> = props => {
           <button type="button" class="ctx-item" onClick={() => runAction(props.onOpenSettings)}>
             <span class="ctx-label">⚙ 차트 상세 설정…</span>
           </button>
+          <Show when={props.onShareChart}>
+            <button type="button" class="ctx-item" onClick={() => runAction(() => props.onShareChart?.())}>
+              <span class="ctx-label">🔗 작도 포함 차트 링크 공유</span>
+              <span class="ctx-shortcut">Alt+U</span>
+            </button>
+          </Show>
           <Show when={props.onOpenShortcuts}>
             <button type="button" class="ctx-item" onClick={() => runAction(() => props.onOpenShortcuts?.())}>
               <span class="ctx-label">⌨ 키보드 단축키 안내</span>
