@@ -1,14 +1,14 @@
 import { KLineData, OverlayTemplate } from 'klinecharts'
 
-// FRVP 오버레이가 현재 차트의 캔들 데이터를 참조할 수 있도록 차트별/오버레이별 공급자 등록
-const overlayBarsLookup = new Map<string, () => KLineData[]>()
+// 같은 작도 id가 여러 패널에 존재하므로 id가 아니라 차트가 만든 오버레이 인스턴스를 키로 쓴다
+const overlayBarsLookup = new WeakMap<object, () => KLineData[]>()
 
-export function registerOverlayBarsProvider (overlayId: string, getter: () => KLineData[]): void {
-  overlayBarsLookup.set(overlayId, getter)
+export function registerOverlayBarsProvider (overlay: object, getter: () => KLineData[]): void {
+  overlayBarsLookup.set(overlay, getter)
 }
 
-export function unregisterOverlayBarsProvider (overlayId: string): void {
-  overlayBarsLookup.delete(overlayId)
+export function getOverlayBarsProvider (overlay: object): (() => KLineData[]) | undefined {
+  return overlayBarsLookup.get(overlay)
 }
 
 function formatDuration (ms: number): string {
@@ -36,8 +36,8 @@ export const measureRuler: OverlayTemplate = {
     const pt0 = overlay.points[0]
     const pt1 = overlay.points[1]
     const isUp = (pt1?.value ?? 0) >= (pt0?.value ?? 0)
-    const accent = isUp ? '#10b981' : '#f23645'
-    const fill = isUp ? 'rgba(16, 185, 129, 0.14)' : 'rgba(242, 54, 69, 0.14)'
+    const accent = isUp ? '#10b981' : '#ef4444'
+    const fill = isUp ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)'
 
     const diffVal = (pt1?.value ?? 0) - (pt0?.value ?? 0)
     const pct = pt0?.value ? (diffVal / pt0.value) * 100 : 0
@@ -212,7 +212,7 @@ export const fixedRangeVp: OverlayTemplate = {
       }
     ]
 
-    const barsGetter = overlayBarsLookup.get(overlay.id)
+    const barsGetter = overlayBarsLookup.get(overlay)
     const bars = barsGetter?.() ?? []
     const tStart = Math.min(overlay.points[0]?.timestamp ?? 0, overlay.points[1]?.timestamp ?? 0)
     const tEnd = Math.max(overlay.points[0]?.timestamp ?? 0, overlay.points[1]?.timestamp ?? 0)
@@ -290,7 +290,7 @@ export const fixedRangeVp: OverlayTemplate = {
                       { x: x1 + buyW, y: yBottom }
                     ]
                   },
-                  styles: { style: 'fill', color: 'rgba(242, 54, 69, 0.38)' }
+                  styles: { style: 'fill', color: 'rgba(239, 68, 68, 0.38)' }
                 })
               }
             }

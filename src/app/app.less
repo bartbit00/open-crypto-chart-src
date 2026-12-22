@@ -135,8 +135,8 @@ html, body {
       font-size: 10.5px;
     }
 
-    .pos { color: #10b981; }
-    .neg { color: #f23645; }
+    .pos { color: var(--oc-up, #10b981); }
+    .neg { color: var(--oc-down, #ef4444); }
   }
 }
 
@@ -155,21 +155,37 @@ html, body {
   gap: 2px;
   background: #0b0d12;
 
+  position: relative;
+
   &.layout-1 {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
   &.layout-2h {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
   }
   &.layout-2v {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  &.layout-3 {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+
+    .oc-pane:first-child { grid-row: 1 / 3; }
   }
   &.layout-4 {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  &.layout-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  &.layout-8 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -187,10 +203,129 @@ html, body {
     border-color: rgba(22, 119, 255, 0.65);
   }
 
+  // 숨긴 칸도 크기를 유지해야 차트가 0px로 다시 그려지지 않는다
+  &.concealed {
+    visibility: hidden;
+  }
+
+  &.maximized {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+  }
+
   .oc-pane-inner {
     width: 100%;
     height: 100% !important;
   }
+
+  .oc-pane-max {
+    position: absolute;
+    top: 44px;
+    right: 76px;
+    z-index: 20;
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+    background: rgba(22, 24, 31, 0.85);
+    color: #e6edf3;
+    font-size: 10px;
+    padding: 2px 6px;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  &:hover .oc-pane-max,
+  .oc-pane-max:focus-visible {
+    opacity: 1;
+  }
+}
+
+.oc-layout-menu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oc-menu {
+  position: fixed;
+  z-index: 300;
+  width: 280px;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  border: 1px solid #2b303d;
+  border-radius: 6px;
+  background: #1a1d25;
+  color: #e6edf3;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+
+  .oc-menu-title {
+    margin: 8px 0 4px;
+    font-weight: 700;
+    opacity: 0.7;
+  }
+
+  .oc-menu-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+  }
+
+  .oc-menu-item {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 3px;
+
+    .name {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  button, input:not([type="checkbox"]) {
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+
+  button {
+    cursor: pointer;
+
+    &.active {
+      border-color: #1677ff;
+      color: #60a5fa;
+    }
+  }
+
+  .oc-menu-notice {
+    color: #f59e0b;
+  }
+}
+
+.oc-terminal-root[data-theme="light"] .oc-menu {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #e2e8f0;
 }
 
 .oc-watchlist {
@@ -271,8 +406,8 @@ html, body {
     .wl-px { font-size: 11.5px; font-weight: 600; }
     .wl-pct {
       font-size: 10.5px;
-      &.pos { color: #10b981; }
-      &.neg { color: #f23645; }
+      &.pos { color: var(--oc-up, #10b981); }
+      &.neg { color: var(--oc-down, #ef4444); }
     }
   }
 }

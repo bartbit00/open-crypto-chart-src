@@ -65,7 +65,7 @@ function migrate (storage: ReadStorage | undefined): WatchlistState {
   return { version: 1, activeGroupId: 'default', groups: [{ id: 'default', name: '관심종목', items }] }
 }
 
-function isValid (value: any): value is WatchlistState {
+export function isValidWatchlistState (value: any): value is WatchlistState {
   return value?.version === 1 && Array.isArray(value.groups) && value.groups.length > 0 &&
     value.groups.every((g: any) => typeof g?.id === 'string' && Array.isArray(g.items) &&
       g.items.every((i: any) => typeof i?.key === 'string' && typeof i.symbol?.ticker === 'string'))
@@ -85,7 +85,7 @@ export function loadWatchlists (storage = defaultStorage()): WatchlistState {
     const raw = storage?.getItem(WATCHLIST_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
-      if (isValid(parsed)) return parsed
+      if (isValidWatchlistState(parsed)) return parsed
     }
   } catch {
     // 손상된 저장본은 다시 만든다

@@ -75,6 +75,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Alt', '2'], description: '좌우 2분할 차트 전환' },
       { keys: ['Alt', '3'], description: '상하 2분할 차트 전환' },
       { keys: ['Alt', '4'], description: '4분할 차트 전환' },
+      { keys: ['Alt', '5 / 6 / 8'], description: '3분할 / 6분할 / 8분할 전환' },
+      { keys: ['Alt', 'Enter'], description: '활성 패널 최대화 / 복원' },
       { keys: ['Tab'], description: '다음 활성 차트 패널로 포커스 전환' },
       { keys: ['Alt', 'W'], description: '우측 관심종목 사이드바 열기 / 닫기' },
       { keys: ['[ / ]'], description: '관심종목 이전 / 다음 (바 리플레이 중에는 이전 / 다음 봉)' },

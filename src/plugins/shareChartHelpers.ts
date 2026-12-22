@@ -14,6 +14,15 @@ export interface SharedChartPayload {
 
 const DEFAULT_PUBLIC_SHARE_BASE = 'https://bartbit00.github.io/crypto-chart/'
 
+export const SHARE_MAX_BYTES = 1024 * 1024
+
+export class ShareSizeError extends Error {
+  constructor () {
+    super('share payload too large')
+    this.name = 'ShareSizeError'
+  }
+}
+
 function bytesToBase64Url (bytes: Uint8Array): string {
   let binary = ''
   const chunkSize = 0x8000
@@ -44,7 +53,7 @@ function base64UrlToBytes (token: string): Uint8Array {
   return new Uint8Array(nodeBuf.from(b64, 'base64'))
 }
 
-async function runStreamTransform (bytes: Uint8Array, stream: any): Promise<Uint8Array> {
+async function runStreamTransform (bytes: Uint8Array, stream: any, maxBytes = Infinity): Promise<Uint8Array> {
   const writer = stream.writable.getWriter()
   const reader = stream.readable.getReader()
 
@@ -57,6 +66,10 @@ async function runStreamTransform (bytes: Uint8Array, stream: any): Promise<Uint
       if (value) {
         chunks.push(value)
         total += value.byteLength
+        if (total > maxBytes) {
+          reader.cancel().catch(() => {})
+          throw new ShareSizeError()
+        }
       }
     }
     const merged = new Uint8Array(total)
@@ -73,8 +86,9 @@ async function runStreamTransform (bytes: Uint8Array, stream: any): Promise<Uint
     await writer.close()
   }
 
-  const [, result] = await Promise.all([writeAll(), readAll()])
-  return result
+  // 손상 데이터의 오류는 읽기 쪽에서도 나므로 쓰기 쪽 거부는 흘려보낸다
+  writeAll().catch(() => {})
+  return await readAll()
 }
 
 function compactDrawing (d: SavedDrawing): SavedDrawing {
@@ -127,25 +141,32 @@ export async function encodeSharedChartState (payload: SharedChartPayload): Prom
   return `u.${bytesToBase64Url(rawBytes)}`
 }
 
+/** 압축만 풀어 원본 JSON을 돌려준다. 손상이면 throw, 토큰이 아니면 null */
+export async function decodeShareJson (rawHashOrToken: string, maxBytes = SHARE_MAX_BYTES): Promise<unknown> {
+  let token = rawHashOrToken.trim()
+  if (token.startsWith('#')) token = token.slice(1)
+  if (token.startsWith('share=')) token = token.slice(6)
+  if (!token) return null
+  if (token.length > maxBytes * 1.4) throw new ShareSizeError()
+
+  let rawBytes: Uint8Array
+  if (token.startsWith('z.')) {
+    if (typeof DecompressionStream !== 'function') return null
+    const compressed = base64UrlToBytes(token.slice(2))
+    rawBytes = await runStreamTransform(compressed, new DecompressionStream('deflate-raw'), maxBytes)
+  } else if (token.startsWith('u.')) {
+    rawBytes = base64UrlToBytes(token.slice(2))
+    if (rawBytes.byteLength > maxBytes) throw new ShareSizeError()
+  } else {
+    return null
+  }
+
+  return JSON.parse(new TextDecoder().decode(rawBytes))
+}
+
 export async function decodeSharedChartState (rawHashOrToken: string): Promise<SharedChartPayload | null> {
   try {
-    let token = rawHashOrToken.trim()
-    if (token.startsWith('#')) token = token.slice(1)
-    if (token.startsWith('share=')) token = token.slice(6)
-    if (!token) return null
-
-    let rawBytes: Uint8Array
-    if (token.startsWith('z.')) {
-      if (typeof DecompressionStream !== 'function') return null
-      const compressed = base64UrlToBytes(token.slice(2))
-      rawBytes = await runStreamTransform(compressed, new DecompressionStream('deflate-raw'))
-    } else if (token.startsWith('u.')) {
-      rawBytes = base64UrlToBytes(token.slice(2))
-    } else {
-      return null
-    }
-
-    const parsed = JSON.parse(new TextDecoder().decode(rawBytes))
+    const parsed = await decodeShareJson(rawHashOrToken) as any
     if (!parsed || typeof parsed !== 'object' || !parsed.s?.ticker || !parsed.p?.timespan) {
       return null
     }

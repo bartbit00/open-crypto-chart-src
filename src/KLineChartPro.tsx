@@ -14,11 +14,15 @@
 
 import { render } from 'solid-js/web'
 
-import { utils, Nullable, DeepPartial, Styles } from 'klinecharts'
+import { utils, Nullable, DeepPartial, Styles, Chart } from 'klinecharts'
 
 import ChartProComponent from './ChartProComponent'
 
-import { SymbolInfo, Period, ChartPro, ChartProOptions } from './types'
+import {
+  SymbolInfo, Period, ChartPro, ChartProOptions,
+  ColorPreset, CrosshairInput, IndicatorStateSet, PriceAxisType
+} from './types'
+import { COLOR_PRESETS } from './plugins/colorPresets'
 
 const Logo = (
   <svg class="logo" viewBox="0 0 80 92">
@@ -76,7 +80,8 @@ export default class KLineChartPro implements ChartPro {
           toolbarExtraSlot={options.toolbarExtraSlot}
           favorites={options.favorites}
           onReviewKey={options.onReviewKey}
-          onWorkspaceChange={options.onWorkspaceChange}/>
+          onWorkspaceChange={options.onWorkspaceChange}
+          onDrawingBarToggle={options.onDrawingBarToggle}/>
       ),
       this._container
     )
@@ -147,6 +152,53 @@ export default class KLineChartPro implements ChartPro {
 
   clearDrawings (): void {
     this._chartApi!.clearDrawings()
+  }
+
+  getChart (): Chart | null {
+    return this._chartApi!.getChart!()
+  }
+
+  getIndicatorState (): IndicatorStateSet {
+    return this._chartApi!.getIndicatorState!()
+  }
+
+  applyIndicatorState (state: IndicatorStateSet): void {
+    this._chartApi!.applyIndicatorState!(state)
+  }
+
+  setYAxisType (type: PriceAxisType): void {
+    this._chartApi!.setYAxisType!(type)
+  }
+
+  setCandleType (type: string): void {
+    this._chartApi!.setCandleType!(type)
+  }
+
+  setDrawingBarVisible (visible: boolean): void {
+    this._chartApi!.setDrawingBarVisible!(visible)
+  }
+
+  setColorPreset (preset: ColorPreset): void {
+    const colors = COLOR_PRESETS[preset] ?? COLOR_PRESETS.global
+    this._container?.style.setProperty('--oc-up', colors.up)
+    this._container?.style.setProperty('--oc-down', colors.down)
+    this._chartApi!.setColorPreset!(preset)
+  }
+
+  setCrosshair (point: CrosshairInput | null): void {
+    this._chartApi!.setCrosshair!(point)
+  }
+
+  onCrosshairChange (callback: (point: CrosshairInput | null) => void): () => void {
+    return this._chartApi!.onCrosshairChange!(callback)
+  }
+
+  reloadDrawings (): void {
+    this._chartApi!.reloadDrawings!()
+  }
+
+  resize (): void {
+    this._chartApi!.resize!()
   }
 
   destroy (): void {

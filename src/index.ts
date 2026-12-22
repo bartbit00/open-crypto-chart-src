@@ -56,7 +56,13 @@ import {
   ReferralPluginOptions,
   SubscribeOptions,
   SymbolSearchOptions,
-  FavoriteControls
+  FavoriteControls,
+  ColorPreset,
+  PriceAxisType,
+  IndicatorState,
+  IndicatorStateSet,
+  CrosshairInput,
+  ChartWorkspaceState
 } from './types'
 
 import './index.less'
@@ -103,6 +109,12 @@ export type {
   SubscribeOptions,
   SymbolSearchOptions,
   FavoriteControls,
+  ColorPreset,
+  PriceAxisType,
+  IndicatorState,
+  IndicatorStateSet,
+  CrosshairInput,
+  ChartWorkspaceState,
   FxSnapshot,
   LiveMarketSummary
 }

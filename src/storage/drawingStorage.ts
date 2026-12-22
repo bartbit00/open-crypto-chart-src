@@ -140,14 +140,16 @@ export function saveDrawingsToStorage (
   symbol: Pick<SymbolInfo, 'exchange' | 'ticker'>,
   drawings: SavedDrawing[],
   storage?: Storage
-): void {
+): boolean {
   const store = getSafeStorage(storage)
-  if (!store) return
+  if (!store) return false
   try {
     const key = getDrawingStorageKey(storageKey, symbol)
     store.setItem(key, JSON.stringify(drawings))
+    return true
   } catch {
-    // ignore quota errors
+    // 저장 용량 초과
+    return false
   }
 }
 

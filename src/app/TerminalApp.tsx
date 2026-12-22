@@ -1,14 +1,10 @@
-import { Component, For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
+import { Component, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
 import {
   DEFAULT_CRYPTO_SYMBOLS,
   FavoriteControls,
   KLineChartPro,
-  MultiExchangeDatafeed,
-  Period,
   SymbolInfo,
-  fetchLiveMarketSummary,
-  loadWorkspaceState,
-  saveWorkspaceState
+  fetchLiveMarketSummary
 } from '../index'
 import type { LiveMarketSummary } from '../datafeed/MultiExchangeDatafeed'
 import { binanceMiniTicker } from '../datafeed/live/binanceMiniTicker'
@@ -16,22 +12,44 @@ import { upbitLive } from '../datafeed/live/upbitLive'
 import { getMarketCapability } from '../datafeed/marketCapabilities'
 import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
 import { catalogKeyMap, getCatalogSymbols, subscribeCatalog } from '../datafeed/symbolCatalog'
+import { COLOR_PRESETS } from '../plugins/colorPresets'
+import { createBackup, parseBackup, restoreBackup } from '../storage/backup'
+import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
+import LayoutMenu from './components/LayoutMenu'
 import ReviewBar from './components/ReviewBar'
 import WatchlistPanel, { EXCHANGE_LABELS } from './components/WatchlistPanel'
 import { createReviewQueue, neighborSymbol, ReviewQueue, reviewSymbol, stepReview } from './stores/reviewQueue'
 import { hasSymbol, hydrateSymbols, loadWatchlists, saveWatchlists, toggleSymbol, WatchlistState } from './stores/watchlistStore'
+import {
+  addLayoutPreset,
+  applyLayoutPreset,
+  applyPaneChange,
+  builtinPresets,
+  createDebouncedSaver,
+  deleteLayoutPreset,
+  focusPane,
+  LayoutMode,
+  LayoutPreset,
+  LAYOUT_PANE_COUNT,
+  loadLayoutPresets,
+  loadWorkspace,
+  PaneState,
+  renameLayoutPreset,
+  samePeriod,
+  saveLayoutPresets,
+  saveWorkspace,
+  setLayout as withLayout,
+  setSync,
+  SyncOptions,
+  toggleMaximize,
+  WorkspaceV2
+} from './stores/workspaceStore'
+import { createCrosshairBus } from './sync/crosshairBus'
 import { getNormalizedKey } from '../plugins/shortcutHelpers'
-
-type LayoutMode = '1' | '2h' | '2v' | '4'
 
 const STORAGE_KEY = 'open-crypto-chart-terminal'
 
-const DEFAULT_PERIODS: Period[] = [
-  { multiplier: 15, timespan: 'minute', text: '15m' },
-  { multiplier: 4, timespan: 'hour', text: '4H' },
-  { multiplier: 1, timespan: 'hour', text: '1H' },
-  { multiplier: 1, timespan: 'day', text: '1D' }
-]
+const ALT_LAYOUTS: Record<string, LayoutMode> = { 1: '1', 2: '2h', 3: '2v', 4: '4', 5: '3', 6: '6', 8: '8' }
 
 const FEED_LABELS = {
   live: '실시간',
@@ -43,104 +61,30 @@ const FEED_LABELS = {
 const signed = (value: number, digits = 2): string => `${value >= 0 ? '+' : ''}${value.toFixed(digits)}%`
 const tone = (value: number): string => value >= 0 ? 'pos' : 'neg'
 
-interface ChartPaneProps {
-  paneIndex: number
-  isActive: boolean
-  initialSymbol: SymbolInfo
-  initialPeriod: Period
-  theme: string
-  mainIndicators: string[]
-  subIndicators: string[]
-  onFocus: () => void
-  onInstanceReady: (chart: KLineChartPro) => void
-  onWorkspaceChange?: (symbol: SymbolInfo, period: Period, main: string[], sub: string[]) => void
-  favorites: FavoriteControls
-  onReviewKey: (action: 'prev' | 'next' | 'exit') => boolean
-}
-
-const ChartPane: Component<ChartPaneProps> = props => {
-  let containerRef: HTMLDivElement | undefined
-  let chartInstance: KLineChartPro | null = null
-
-  onMount(() => {
-    if (!containerRef) return
-    // 구독 상태는 패널별이고, 조회 캐시·진행 중 요청·실시간 소켓은 모듈 전체가 공유한다
-    const datafeed = new MultiExchangeDatafeed()
-    chartInstance = new KLineChartPro({
-      container: containerRef,
-      theme: props.theme,
-      locale: 'ko-KR',
-      timezone: 'Asia/Seoul',
-      drawingBarVisible: props.paneIndex === 0,
-      symbol: props.initialSymbol,
-      period: props.initialPeriod,
-      mainIndicators: props.mainIndicators,
-      subIndicators: props.subIndicators,
-      datafeed,
-      storageKey: STORAGE_KEY,
-      favorites: props.favorites,
-      onReviewKey: props.onReviewKey,
-      watermark: '<span class="oc-watermark">OPEN CRYPTO TERMINAL</span>',
-      referral: {
-        enabled: true,
-        defaultMargin: 10000,
-        defaultLeverage: 5,
-        defaultMonthlyTurnover: 30
-      },
-      onWorkspaceChange: (st) => {
-        untrack(() => {
-          props.onWorkspaceChange?.(st.symbol, st.period, st.mainIndicators, Object.keys(st.subIndicators))
-        })
-      }
-    })
-    props.onInstanceReady(chartInstance)
-  })
-
-  onCleanup(() => {
-    chartInstance?.destroy()
-    chartInstance = null
-  })
-
-  createEffect(() => {
-    chartInstance?.setTheme(props.theme)
-  })
-
-  return (
-    <div
-      class={`oc-pane ${props.isActive ? 'active' : ''}`}
-      onMouseDown={props.onFocus}
-    >
-      <div ref={containerRef} class="oc-pane-inner" />
-    </div>
-  )
-}
-
 const TerminalApp: Component = () => {
-  const saved = loadWorkspaceState(STORAGE_KEY)
-  const [theme, setTheme] = createSignal(saved?.theme ?? 'dark')
-  const [layout, setLayout] = createSignal<LayoutMode>('1')
-  const [syncSymbol, setSyncSymbol] = createSignal(true)
-  const [activePaneIdx, setActivePaneIdx] = createSignal(0)
-  const [watchlistOpen, setWatchlistOpen] = createSignal(true)
+  const [ws, setWs] = createSignal<WorkspaceV2>(loadWorkspace(STORAGE_KEY))
+  const [layoutEpoch, setLayoutEpoch] = createSignal(0)
+  const [presets, setPresets] = createSignal<LayoutPreset[]>(loadLayoutPresets())
   const [watchlists, setWatchlists] = createSignal<WatchlistState>(loadWatchlists())
   const [catalog, setCatalog] = createSignal<SymbolInfo[]>(DEFAULT_CRYPTO_SYMBOLS)
   const [review, setReview] = createSignal<ReviewQueue | null>(null)
   let visibleSymbols: SymbolInfo[] = []
 
-  const [paneSymbols, setPaneSymbols] = createSignal<SymbolInfo[]>([
-    saved?.symbol ?? DEFAULT_CRYPTO_SYMBOLS[0],
-    saved?.symbol ?? DEFAULT_CRYPTO_SYMBOLS[0],
-    saved?.symbol ?? DEFAULT_CRYPTO_SYMBOLS[0],
-    saved?.symbol ?? DEFAULT_CRYPTO_SYMBOLS[0]
-  ])
-  const [panePeriods, setPanePeriods] = createSignal<Period[]>([
-    saved?.period ?? DEFAULT_PERIODS[0],
-    DEFAULT_PERIODS[1],
-    DEFAULT_PERIODS[2],
-    DEFAULT_PERIODS[3]
-  ])
-  const [mainIndicators, setMainIndicators] = createSignal<string[]>(saved?.mainIndicators ?? ['WYCKOFF_STRUCT'])
-  const [subIndicators, setSubIndicators] = createSignal<string[]>(saved?.subIndicators ?? ['VOL'])
+  const theme = createMemo(() => ws().theme)
+  const timezone = createMemo(() => ws().timezone)
+  const colorPreset = createMemo(() => ws().colorPreset)
+  const layout = createMemo(() => ws().layout)
+  const activePaneIdx = createMemo(() => ws().activePane)
+  const maximizedPane = createMemo(() => ws().maximizedPane)
+  const drawingBar = createMemo(() => ws().ui.drawingBar)
+  const watchlistOpen = createMemo(() => ws().ui.watchlistOpen)
+  const crosshairSync = createMemo(() => ws().sync.crosshair)
+
+  const workspaceSaver = createDebouncedSaver<WorkspaceV2>(value => { saveWorkspace(value) })
+  createEffect(() => workspaceSaver.schedule(ws()))
+
+  const crosshairBus = createCrosshairBus()
+  createEffect(() => crosshairBus.setEnabled(crosshairSync()))
 
   const [summary, setSummary] = createSignal<LiveMarketSummary | null>(null)
   const [liveQuote, setLiveQuote] = createSignal<{ key: string, price: number, pct: number } | null>(null)
@@ -148,16 +92,12 @@ const TerminalApp: Component = () => {
   const [restOkAt, setRestOkAt] = createSignal(0)
   const [now, setNow] = createSignal(Date.now())
 
-  const paneInstances: Array<KLineChartPro | null> = [null, null, null, null]
+  const paneInstances: Array<KLineChartPro | null> = Array(8).fill(null)
 
-  const paneIndices = createMemo(() => {
-    const l = layout()
-    if (l === '1') return [0]
-    if (l === '2h' || l === '2v') return [0, 1]
-    return [0, 1, 2, 3]
-  })
+  const paneIndices = createMemo(() => Array.from({ length: LAYOUT_PANE_COUNT[layout()] }, (_, i) => i))
+  const paneKeys = createMemo(() => paneIndices().map(i => `${layoutEpoch()}:${i}`))
 
-  const activeSymbol = createMemo(() => paneSymbols()[activePaneIdx()] ?? DEFAULT_CRYPTO_SYMBOLS[0])
+  const activeSymbol = createMemo(() => ws().panes[activePaneIdx()].symbol)
 
   const activeKey = createMemo(() => toMarketKey(activeSymbol()))
 
@@ -171,18 +111,99 @@ const TerminalApp: Component = () => {
     toggle: s => updateWatchlists(toggleSymbol(watchlists(), s))
   }
 
+  const pushSymbols = (indices: number[]) => {
+    for (const idx of indices) {
+      const chart = paneInstances[idx]
+      const target = ws().panes[idx].symbol
+      if (chart && toMarketKey(chart.getSymbol()) !== toMarketKey(target)) chart.setSymbol(target)
+    }
+  }
+
+  const pushPeriods = (indices: number[]) => {
+    for (const idx of indices) {
+      const chart = paneInstances[idx]
+      const target = ws().panes[idx].period
+      if (chart && !samePeriod(chart.getPeriod(), target)) chart.setPeriod(target)
+    }
+  }
+
   const selectWatchSymbol = (s: SymbolInfo) => {
-    if (syncSymbol()) {
-      setPaneSymbols([s, s, s, s])
-      for (const idx of paneIndices()) {
-        paneInstances[idx]?.setSymbol(s)
-      }
-    } else {
-      const idx = activePaneIdx()
-      const next = [...paneSymbols()]
-      next[idx] = s
-      setPaneSymbols(next)
-      paneInstances[idx]?.setSymbol(s)
+    const all = ws().sync.symbol
+    setWs(w => ({ ...w, panes: w.panes.map((pane, i) => all || i === w.activePane ? { ...pane, symbol: s } : pane) }))
+    pushSymbols(all ? paneIndices() : [activePaneIdx()])
+  }
+
+  const handlePaneChange = (index: number, next: PaneState, changed: PaneChangeFlags, paneTimezone: string) => {
+    setWs(w => {
+      const updated = applyPaneChange(w, index, next, changed)
+      return changed.timezone ? { ...updated, timezone: paneTimezone } : updated
+    })
+    if (changed.symbol && ws().sync.symbol) pushSymbols(paneIndices())
+    if (changed.period && ws().sync.period) pushPeriods(paneIndices())
+  }
+
+  const changeSync = (key: keyof SyncOptions, value: boolean) => {
+    setWs(w => setSync(w, key, value))
+    if (value && key === 'symbol') pushSymbols(paneIndices())
+    if (value && key === 'period') pushPeriods(paneIndices())
+  }
+
+  const changeLayout = (next: LayoutMode) => setWs(w => withLayout(w, next))
+  const updateUi = (patch: Partial<WorkspaceV2['ui']>) => setWs(w => ({ ...w, ui: { ...w.ui, ...patch } }))
+
+  const updatePresets = (next: LayoutPreset[]): boolean => {
+    if (!saveLayoutPresets(next)) return false
+    setPresets(next)
+    return true
+  }
+
+  const findPreset = (id: string): LayoutPreset | undefined =>
+    [...builtinPresets(ws()), ...presets()].find(p => p.id === id)
+
+  const loadPreset = (id: string) => {
+    const preset = findPreset(id)
+    if (!preset) return
+    batch(() => {
+      setWs(w => applyLayoutPreset(w, preset))
+      setLayoutEpoch(v => v + 1)
+    })
+  }
+
+  const savePreset = (name: string): boolean => {
+    const next = addLayoutPreset(presets(), name, ws())
+    return next !== null && updatePresets(next)
+  }
+
+  const duplicatePreset = (id: string): boolean => {
+    const source = findPreset(id)
+    const next = source ? addLayoutPreset(presets(), `${source.name} 복사`, source) : null
+    return next !== null && updatePresets(next)
+  }
+
+  const exportBackup = () => {
+    workspaceSaver.flush()
+    const blob = new Blob([JSON.stringify(createBackup(STORAGE_KEY), null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `open-crypto-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const importBackup = async (file: File) => {
+    try {
+      const backup = parseBackup(await file.text())
+      const symbols = Object.keys(backup.drawings).length
+      const message = `백업(${backup.exportedAt.slice(0, 10)})을 복원할까요?\n` +
+        `설정·배치·관심종목은 백업 값으로 바뀝니다.\n작도(${symbols}개 종목)와 알람은 지금 것을 남긴 채 합칩니다.`
+      if (!window.confirm(message)) return
+      // 복원한 값을 화면의 이전 상태가 덮지 않게 대기 중인 저장을 버리고 새로 읽는다
+      workspaceSaver.cancel()
+      restoreBackup(backup, STORAGE_KEY)
+      window.location.reload()
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '백업을 불러오지 못했습니다')
     }
   }
 
@@ -191,12 +212,10 @@ const TerminalApp: Component = () => {
     if (!queue) return
     setReview(queue)
     selectWatchSymbol(reviewSymbol(queue))
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
   }
 
   const closeReview = () => {
     setReview(null)
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
   }
 
   const returnFromReview = () => {
@@ -227,12 +246,6 @@ const TerminalApp: Component = () => {
     return true
   }
 
-  // 분할 수를 줄이면 활성 패널 번호를 범위 안으로
-  createEffect(() => {
-    const last = paneIndices().length - 1
-    if (activePaneIdx() > last) setActivePaneIdx(last)
-  })
-
   onMount(() => {
     document.documentElement.setAttribute('data-theme', theme())
     const clock = setInterval(() => setNow(Date.now()), 2000)
@@ -259,35 +272,21 @@ const TerminalApp: Component = () => {
 
       const normKey = getNormalizedKey(e.code, e.key)
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        if (normKey === '1') {
-          e.preventDefault()
-          setLayout('1')
-          setActivePaneIdx(0)
-          setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+        if (e.key === 'Enter') {
+          if (!document.querySelector('.klinecharts-pro-modal')) {
+            e.preventDefault()
+            setWs(w => toggleMaximize(w, w.activePane))
+          }
           return
         }
-        if (normKey === '2') {
+        if (ALT_LAYOUTS[normKey]) {
           e.preventDefault()
-          setLayout('2h')
-          setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
-          return
-        }
-        if (normKey === '3') {
-          e.preventDefault()
-          setLayout('2v')
-          setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
-          return
-        }
-        if (normKey === '4') {
-          e.preventDefault()
-          setLayout('4')
-          setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+          changeLayout(ALT_LAYOUTS[normKey])
           return
         }
         if (normKey === 'w') {
           e.preventDefault()
-          setWatchlistOpen(v => !v)
-          setTimeout(() => window.dispatchEvent(new Event('resize')), 50)
+          updateUi({ watchlistOpen: !watchlistOpen() })
           return
         }
       }
@@ -296,13 +295,16 @@ const TerminalApp: Component = () => {
         const count = paneIndices().length
         if (count > 1 && !document.querySelector('.klinecharts-pro-modal')) {
           e.preventDefault()
-          setActivePaneIdx(i => (i + 1) % count)
+          setWs(w => focusPane(w, (w.activePane + 1) % count))
         }
       }
     }
 
     window.addEventListener('keydown', handleGlobalShortcuts)
+    window.addEventListener('pagehide', workspaceSaver.flush)
     onCleanup(() => {
+      window.removeEventListener('pagehide', workspaceSaver.flush)
+      workspaceSaver.flush()
       clearInterval(clock)
       offMini()
       offCatalog()
@@ -415,26 +417,31 @@ const TerminalApp: Component = () => {
   }
 
   return (
-    <div class="oc-terminal-root" data-theme={theme()}>
+    <div
+      class="oc-terminal-root"
+      data-theme={theme()}
+      style={{ '--oc-up': COLOR_PRESETS[colorPreset()].up, '--oc-down': COLOR_PRESETS[colorPreset()].down }}
+    >
       <header class="oc-global-header">
         <div class="oc-header-left">
           <span class="oc-brand">OPEN CRYPTO</span>
-          <div class="oc-layout-group" title="화면 분할">
-            <button type="button" class={layout() === '1' ? 'active' : ''} onClick={() => { setLayout('1'); setActivePaneIdx(0) }}>1</button>
-            <button type="button" class={layout() === '2h' ? 'active' : ''} onClick={() => setLayout('2h')}>2◫</button>
-            <button type="button" class={layout() === '2v' ? 'active' : ''} onClick={() => setLayout('2v')}>2⊟</button>
-            <button type="button" class={layout() === '4' ? 'active' : ''} onClick={() => setLayout('4')}>4⊞</button>
-          </div>
-          <Show when={layout() !== '1'}>
-            <button
-              type="button"
-              class={`oc-chip-btn ${syncSymbol() ? 'active' : ''}`}
-              onClick={() => setSyncSymbol(!syncSymbol())}
-              title="켜면 관심종목 선택 시 모든 분할 차트 종목이 함께 바뀝니다"
-            >
-              종목 동기화
-            </button>
-          </Show>
+          <LayoutMenu
+            layout={layout()}
+            sync={ws().sync}
+            colorPreset={colorPreset()}
+            builtins={builtinPresets(ws())}
+            presets={presets()}
+            onLayout={changeLayout}
+            onSync={changeSync}
+            onColorPreset={preset => setWs(w => ({ ...w, colorPreset: preset }))}
+            onLoad={loadPreset}
+            onSave={savePreset}
+            onDuplicate={duplicatePreset}
+            onRename={(id, name) => updatePresets(renameLayoutPreset(presets(), id, name))}
+            onDelete={id => updatePresets(deleteLayoutPreset(presets(), id))}
+            onExport={exportBackup}
+            onImport={importBackup}
+          />
         </div>
 
         <div class="oc-header-ticker">
@@ -485,17 +492,14 @@ const TerminalApp: Component = () => {
           <button
             type="button"
             class={`oc-chip-btn ${watchlistOpen() ? 'active' : ''}`}
-            onClick={() => {
-              setWatchlistOpen(!watchlistOpen())
-              setTimeout(() => window.dispatchEvent(new Event('resize')), 50)
-            }}
+            onClick={() => updateUi({ watchlistOpen: !watchlistOpen() })}
           >
             ★ 관심종목
           </button>
           <button
             type="button"
             class="oc-chip-btn"
-            onClick={() => setTheme(theme() === 'dark' ? 'light' : 'dark')}
+            onClick={() => setWs(w => ({ ...w, theme: w.theme === 'dark' ? 'light' : 'dark' }))}
           >
             {theme() === 'dark' ? '라이트' : '다크'}
           </button>
@@ -513,49 +517,32 @@ const TerminalApp: Component = () => {
       </Show>
 
       <div class="oc-workspace">
-        <div class={`oc-chart-grid layout-${layout()}`}>
-          <For each={paneIndices()}>
-            {idx => (
-              <ChartPane
-                paneIndex={idx}
-                isActive={activePaneIdx() === idx}
-                initialSymbol={paneSymbols()[idx]}
-                initialPeriod={panePeriods()[idx]}
-                theme={theme()}
-                mainIndicators={mainIndicators()}
-                subIndicators={subIndicators()}
-                onFocus={() => setActivePaneIdx(idx)}
-                favorites={favorites}
-                onReviewKey={handleReviewKey}
-                onInstanceReady={chart => {
-                  paneInstances[idx] = chart
-                  if (idx === 0) {
-                    ;(window as any).__OPEN_CRYPTO_CHART__ = chart
-                  }
-                }}
-                onWorkspaceChange={(sym, per, main, sub) => {
-                  const nextSyms = [...paneSymbols()]
-                  nextSyms[idx] = sym
-                  setPaneSymbols(nextSyms)
-                  const nextPers = [...panePeriods()]
-                  nextPers[idx] = per
-                  setPanePeriods(nextPers)
-                  if (idx === 0) {
-                    setMainIndicators(main)
-                    setSubIndicators(sub)
-                    saveWorkspaceState(STORAGE_KEY, {
-                      symbol: sym,
-                      period: per,
-                      mainIndicators: main,
-                      subIndicators: sub,
-                      theme: theme()
-                    })
-                  }
-                }}
-              />
-            )}
-          </For>
-        </div>
+        <ChartGrid
+          layout={layout()}
+          paneKeys={paneKeys()}
+          activePane={activePaneIdx()}
+          maximizedPane={maximizedPane()}
+          initialPane={idx => ws().panes[idx]}
+          theme={theme()}
+          timezone={timezone()}
+          colorPreset={colorPreset()}
+          drawingBar={drawingBar()}
+          storageKey={STORAGE_KEY}
+          bus={crosshairBus}
+          favorites={favorites}
+          onReviewKey={handleReviewKey}
+          onFocus={idx => setWs(w => focusPane(w, idx))}
+          onToggleMaximize={idx => setWs(w => toggleMaximize(w, idx))}
+          onPaneChange={handlePaneChange}
+          onDrawingBarToggle={visible => updateUi({ drawingBar: visible })}
+          onInstance={(idx, chart, mounted) => {
+            if (mounted) paneInstances[idx] = chart
+            else if (paneInstances[idx] === chart) paneInstances[idx] = null
+            if (mounted && idx === 0) {
+              ;(window as any).__OPEN_CRYPTO_CHART__ = chart
+            }
+          }}
+        />
 
         <WatchlistPanel
           open={watchlistOpen()}

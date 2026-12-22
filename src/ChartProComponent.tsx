@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { createSignal, createEffect, onMount, Show, onCleanup, startTransition, untrack, Component } from 'solid-js'
+import { batch, createSignal, createEffect, onMount, Show, onCleanup, startTransition, untrack, Component } from 'solid-js'
 
 import {
   init, dispose, utils, Nullable, Chart, OverlayMode, OverlayCreate, Styles,
@@ -32,7 +32,7 @@ import {
 import { translateTimezone } from './widget/timezone-modal/data'
 import { registerCustomIndicators } from './indicators'
 import { periodToMinutes } from './indicators/context'
-import { registerOverlayBarsProvider, unregisterOverlayBarsProvider } from './extension/advancedDrawings'
+import { registerOverlayBarsProvider } from './extension/advancedDrawings'
 import ReferralPanel from './plugins/referralPanel'
 import DrawingFloatingBar from './plugins/drawingFloatingBar'
 import ReplayBar from './plugins/replayBar'
@@ -40,13 +40,27 @@ import ChartContextMenu, { ChartContextMenuState, YAxisScaleType } from './plugi
 import { buildInstantPositionPoints } from './plugins/contextMenuHelpers'
 import { QuickPeriodHud, ShortcutHelpModal } from './plugins/shortcutModal'
 import { getNormalizedKey, parseQuickPeriodInput, resolveBracketAction } from './plugins/shortcutHelpers'
-import ShareChartModal from './plugins/shareModal'
+import ShareChartModal, { ShareReceiveModal } from './plugins/shareModal'
 import {
   buildShareUrl,
-  decodeSharedChartState,
   encodeSharedChartState,
-  extractShareTokenFromHash
+  extractShareTokenFromHash,
+  SharedChartPayload
 } from './plugins/shareChartHelpers'
+import { commitSharedDrawings, inspectShareToken, SHARE_MAX_DRAWINGS } from './plugins/shareValidation'
+import { buildColorStyles } from './plugins/colorPresets'
+import { resolveCrosshairTarget } from './app/sync/crosshairBus'
+import {
+  commitDrawingChanges,
+  createDrawingSubscriber,
+  createOriginId,
+  drawingChangeFor,
+  getDrawingHub,
+  mergeDrawingLists,
+  sameDrawingList
+} from './storage/drawingSync'
+import { getDrawingStorageKey } from './storage/drawingStorage'
+import { toMarketKey } from './datafeed/marketKey'
 import {
   evaluatePriceAlerts,
   loadPriceAlerts,
@@ -66,15 +80,19 @@ import {
   toOverlayCreate
 } from './storage/drawingStorage'
 
-import { SymbolInfo, Period, ChartProOptions, ChartPro, ExtendedKLineData, PriceAlertItem } from './types'
+import {
+  SymbolInfo, Period, ChartProOptions, ChartPro, ExtendedKLineData, PriceAlertItem,
+  ColorPreset, CrosshairInput, IndicatorState, IndicatorStateSet
+} from './types'
 
-export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'storageKey' | 'referral' | 'toolbarExtraSlot' | 'onWorkspaceChange' | 'favorites' | 'onReviewKey'>> {
+export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'storageKey' | 'referral' | 'toolbarExtraSlot' | 'onWorkspaceChange' | 'favorites' | 'onReviewKey' | 'onDrawingBarToggle'>> {
   storageKey?: string
   referral?: ChartProOptions['referral']
   toolbarExtraSlot?: ChartProOptions['toolbarExtraSlot']
   onWorkspaceChange?: ChartProOptions['onWorkspaceChange']
   favorites?: ChartProOptions['favorites']
   onReviewKey?: ChartProOptions['onReviewKey']
+  onDrawingBarToggle?: ChartProOptions['onDrawingBarToggle']
   ref: (chart: ChartPro) => void
 }
 
@@ -133,6 +151,16 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   let lastOverlayRightClickAt = 0
   let lastDrawingCancelRightClickAt = 0
   let xAxisDomRef: Nullable<HTMLElement> = null
+  let disposed = false
+
+  // 작도 동기화: chartSymbol은 화면에 올라간 작도의 종목, syncedBase는 이 패널이 마지막으로 본 작도
+  const originId = createOriginId()
+  const drawingHub = getDrawingHub()
+  let chartSymbol: SymbolInfo | null = null
+  let syncedBase: SavedDrawing[] = []
+  let pressedMoving = false
+  let pendingUndoSeed: { key: string, before: SavedDrawing[] } | null = null
+  const crosshairListeners = new Set<(point: CrosshairInput | null) => void>()
 
   const [theme, setTheme] = createSignal(props.theme)
   const [styles, setStyles] = createSignal(props.styles)
@@ -168,6 +196,15 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [referralPanelVisible, setReferralPanelVisible] = createSignal(false)
   const [drawingCount, setDrawingCount] = createSignal(0)
   const [lastPrice, setLastPrice] = createSignal<number | undefined>(undefined)
+  const [candleType, setCandleType] = createSignal('candle_solid')
+  const [colorPreset, setColorPreset] = createSignal<ColorPreset | null>(null)
+  const [indicatorRevision, setIndicatorRevision] = createSignal(0)
+  const [shareReceive, setShareReceive] = createSignal<{ payload: SharedChartPayload, existingCount: number } | null>(null)
+  const [preview, setPreview] = createSignal<{
+    payload: SharedChartPayload
+    key: string
+    restore: { symbol: SymbolInfo, period: Period, indicators: IndicatorStateSet, yAxis: YAxisScaleType }
+  } | null>(null)
 
   // 선택된 작도 플로팅 편집 바 상태
   const [selectedOverlay, setSelectedOverlay] = createSignal<{ id: string, name: string, lock: boolean, text?: string } | null>(null)
@@ -219,7 +256,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   }
 
-  const syncSavedSnapshot = (pushUndo = true): SavedDrawing[] => {
+  const drawingSymbol = (): SymbolInfo => chartSymbol ?? symbol()
+
+  const isDrawingBusy = (): boolean =>
+    preview() !== null || pressedMoving ||
+    Array.from(activeOverlayIds).some(id => Boolean((widget?.getOverlayById(id) as any)?.isDrawing?.()))
+
+  const serializeChart = (): SavedDrawing[] => {
     if (!widget) return []
     const nextList: SavedDrawing[] = []
     for (const id of Array.from(activeOverlayIds)) {
@@ -227,24 +270,47 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       if (!ov) {
         activeOverlayIds.delete(id)
         savedOverlayMap.delete(id)
-        unregisterOverlayBarsProvider(id)
         continue
       }
+      // 그리는 중인 도형은 좌표가 덜 채워져 있어 저장하지 않는다
+      if ((ov as any).isDrawing?.()) continue
       const serialized = serializeOverlay(ov, savedOverlayMap.get(id), session.bars)
       if (serialized) {
         savedOverlayMap.set(id, serialized)
         nextList.push(serialized)
       }
     }
-    setDrawingCount(nextList.length)
-    saveDrawingsToStorage(props.storageKey, symbol(), nextList)
-    if (pushUndo) undoStack.push(nextList)
     return nextList
+  }
+
+  const publishDrawings = (s: SymbolInfo) => {
+    drawingHub.publish(drawingChangeFor(props.storageKey, s, originId))
+  }
+
+  /** 저장소를 통째로 덮지 않고, 이 패널이 바꾼 것만 병합해 다른 패널·탭의 작도를 지킨다 */
+  const syncSavedSnapshot = (pushUndo = true): SavedDrawing[] => {
+    if (!widget) return []
+    const list = serializeChart()
+    setDrawingCount(list.length)
+    if (preview()) return list
+    const s = drawingSymbol()
+    const { merged, written } = commitDrawingChanges(props.storageKey, s, syncedBase, list)
+    syncedBase = list
+    if (pushUndo) undoStack.push(list)
+    if (written) publishDrawings(s)
+    if (!sameDrawingList(merged, list)) drawingSubscriber.defer()
+    return list
+  }
+
+  // 라이브러리 이벤트 처리 중에 작도를 지우고 다시 만들지 않도록 한 박자 늦춘다
+  const scheduleDrawingFlush = () => {
+    setTimeout(() => { if (!disposed) drawingSubscriber.flush() }, 0)
   }
 
   const persistDrawings = () => {
     if (suppressOverlayPersist) return
     syncSavedSnapshot(true)
+    scheduleDrawingFlush()
   }
 
   const attachOverlayLifecycle = (ov: OverlayCreate): OverlayCreate => ({
@@ -253,7 +319,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       persistDrawings()
       return true
     },
+    onPressedMoveStart: () => {
+      pressedMoving = true
+      return false
+    },
     onPressedMoveEnd: () => {
+      pressedMoving = false
       persistDrawings()
       return true
     },
@@ -284,7 +355,6 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       if (id) {
         activeOverlayIds.delete(id)
         savedOverlayMap.delete(id)
-        unregisterOverlayBarsProvider(id)
         if (selectedOverlay()?.id === id) setSelectedOverlay(null)
       }
       persistDrawings()
@@ -320,13 +390,17 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   })
 
-  const applyDrawingsSnapshot = (list: SavedDrawing[], bars: ExtendedKLineData[], resetUndo = false) => {
+  const bindOverlayBars = (id: string, name: string) => {
+    if (name !== 'fixedRangeVp') return
+    const instance = widget?.getOverlayById(id)
+    if (instance) registerOverlayBarsProvider(instance, () => session.bars)
+  }
+
+  /** 화면만 바꾼다. 저장은 호출하는 쪽 책임 */
+  const applyDrawingsSnapshot = (list: SavedDrawing[], bars: ExtendedKLineData[]) => {
     if (!widget) return
     suppressOverlayPersist = true
     try {
-      for (const id of Array.from(activeOverlayIds)) {
-        unregisterOverlayBarsProvider(id)
-      }
       widget.removeOverlay()
       activeOverlayIds.clear()
       savedOverlayMap.clear()
@@ -338,32 +412,80 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         if (typeof createdId === 'string') {
           activeOverlayIds.add(createdId)
           savedOverlayMap.set(createdId, { ...item, id: createdId })
-          if (item.name === 'fixedRangeVp') {
-            registerOverlayBarsProvider(createdId, () => session.bars)
-          }
+          bindOverlayBars(createdId, item.name)
         }
       }
+      syncedBase = serializeChart()
       setDrawingCount(activeOverlayIds.size)
-      saveDrawingsToStorage(props.storageKey, symbol(), list)
-      if (resetUndo) undoStack.reset(list)
     } finally {
       suppressOverlayPersist = false
     }
   }
 
   const restoreDrawingsForCurrentSymbol = (bars: ExtendedKLineData[]) => {
-    const saved = loadDrawingsFromStorage(props.storageKey, symbol())
-    applyDrawingsSnapshot(saved, bars, true)
+    const s = symbol()
+    const current = preview()
+    chartSymbol = s
+    if (current && current.key === toMarketKey(s)) {
+      applyDrawingsSnapshot(current.payload.drawings, bars)
+      return
+    }
+    applyDrawingsSnapshot(loadDrawingsFromStorage(props.storageKey, s), bars)
+    if (pendingUndoSeed?.key === toMarketKey(s)) {
+      undoStack.reset(pendingUndoSeed.before)
+      undoStack.push(syncedBase)
+    } else {
+      undoStack.reset(syncedBase)
+    }
+    pendingUndoSeed = null
+  }
+
+  /** 다른 패널·탭이 저장한 작도를 다시 읽는다. 작도·드래그 중이면 끝난 뒤로 미룬다 */
+  const reloadDrawings = () => {
+    if (!widget || !chartSymbol) return
+    if (isDrawingBusy()) {
+      drawingSubscriber.defer()
+      return
+    }
+    const stored = loadDrawingsFromStorage(props.storageKey, chartSymbol)
+    const before = syncedBase
+    if (sameDrawingList(stored, before)) return
+    // 실행 취소 이력에도 원격 변경을 반영해 Ctrl+Z가 남의 작도를 지우지 않게 한다
+    undoStack.map(entry => mergeDrawingLists(before, stored, entry))
+    applyDrawingsSnapshot(stored, session.bars)
+  }
+
+  const drawingSubscriber = createDrawingSubscriber(drawingHub, {
+    originId,
+    storageKey: () => chartSymbol ? getDrawingStorageKey(props.storageKey, chartSymbol) : null,
+    isBusy: isDrawingBusy,
+    reload: reloadDrawings
+  })
+
+  /** 가져오기·전체 삭제·실행 취소처럼 목록을 명시적으로 바꿀 때 */
+  const commitDrawingList = (list: SavedDrawing[]) => {
+    const s = drawingSymbol()
+    saveDrawingsToStorage(props.storageKey, s, list)
+    publishDrawings(s)
+    applyDrawingsSnapshot(list, session.bars)
+  }
+
+  const applyHistory = (direction: 'undo' | 'redo') => {
+    if (preview()) return
+    const before = undoStack.current()
+    const after = direction === 'undo' ? undoStack.undo() : undoStack.redo()
+    if (!after) return
+    const stored = loadDrawingsFromStorage(props.storageKey, drawingSymbol())
+    commitDrawingList(mergeDrawingLists(before, stored, after))
   }
 
   const createTrackedOverlay = (overlay: OverlayCreate): Nullable<string> => {
     if (!widget) return null
-    const createdId = widget.createOverlay(attachOverlayLifecycle(overlay))
+    // 탭끼리 id가 겹치지 않게 직접 만든다
+    const createdId = widget.createOverlay(attachOverlayLifecycle({ ...overlay, id: overlay.id ?? `overlay_${createOriginId()}` }))
     if (typeof createdId === 'string') {
       activeOverlayIds.add(createdId)
-      if (overlay.name === 'fixedRangeVp') {
-        registerOverlayBarsProvider(createdId, () => session.bars)
-      }
+      bindOverlayBars(createdId, overlay.name)
       persistDrawings()
       return createdId
     }
@@ -378,19 +500,19 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   const importDrawings = (json: string): number => {
     const parsed = parseImportedDrawingsJson(json)
-    const existing = loadDrawingsFromStorage(props.storageKey, symbol())
+    exitPreview()
+    const existing = loadDrawingsFromStorage(props.storageKey, drawingSymbol())
     const mergedMap = new Map<string, SavedDrawing>()
     for (const d of existing) mergedMap.set(d.id, d)
     for (const d of parsed) mergedMap.set(d.id, d)
-    const merged = Array.from(mergedMap.values())
-    saveDrawingsToStorage(props.storageKey, symbol(), merged)
-    applyDrawingsSnapshot(merged, session.bars, false)
-    undoStack.push(merged)
+    commitDrawingList(Array.from(mergedMap.values()))
+    undoStack.push(syncedBase)
     return parsed.length
   }
 
   const clearDrawings = () => {
-    applyDrawingsSnapshot([], session.bars, false)
+    exitPreview()
+    commitDrawingList([])
     undoStack.push([])
   }
 
@@ -438,6 +560,126 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setYAxisType(nextType)
     widget?.setStyles({ yAxis: { type: nextType as YAxisType } })
   }
+
+  const applyCandleType = (type: string) => {
+    setCandleType(type)
+    widget?.setStyles({ candle: { type: type as any } })
+  }
+
+  const applyColorStyles = () => {
+    const preset = colorPreset()
+    if (preset) widget?.setStyles(buildColorStyles(preset))
+  }
+
+  const applyColorPreset = (preset: ColorPreset) => {
+    setColorPreset(preset)
+    applyColorStyles()
+  }
+
+  /** 설정 창에서 바꾼 캔들·가격축도 워크스페이스에 저장되도록 되읽는다 */
+  const syncStyleSignals = () => {
+    const current = widget?.getStyles()
+    if (!current) return
+    setCandleType(current.candle.type)
+    setYAxisType(current.yAxis.type as YAxisScaleType)
+  }
+
+  const bumpIndicators = () => setIndicatorRevision(v => v + 1)
+
+  const readIndicator = (paneId: string, name: string): IndicatorState => {
+    const instance = widget?.getIndicatorByPaneId(paneId, name) as Indicator | null | undefined
+    const state: IndicatorState = { name }
+    const params = instance?.calcParams as unknown[] | undefined
+    if (params && params.every(n => Number.isFinite(n))) state.calcParams = [...(params as number[])]
+    if (instance?.visible === false) state.visible = false
+    return state
+  }
+
+  const getIndicatorState = (): IndicatorStateSet => ({
+    main: mainIndicators().map(name => readIndicator('candle_pane', name)),
+    sub: Object.entries(subIndicators()).map(([name, paneId]) => readIndicator(paneId, name))
+  })
+
+  const applyIndicatorState = (state: IndicatorStateSet) => {
+    if (!widget) return
+    const extendData = buildExtendData(symbol(), period())
+    const override = (item: IndicatorState, paneId: string) => {
+      if (!item.calcParams && item.visible !== false) return
+      widget?.overrideIndicator({
+        name: item.name,
+        ...(item.calcParams ? { calcParams: item.calcParams } : {}),
+        visible: item.visible !== false
+      }, paneId)
+    }
+
+    const current = mainIndicators()
+    const wanted = state.main.map(i => i.name)
+    current.filter(name => !wanted.includes(name)).forEach(name => { widget?.removeIndicator('candle_pane', name) })
+    const nextMain = wanted.filter(name => current.includes(name) || createIndicator(widget, name, true, { id: 'candle_pane' }, extendData))
+
+    const nextSub = { ...subIndicators() }
+    const wantedSub = state.sub.map(i => i.name)
+    for (const [name, paneId] of Object.entries(nextSub)) {
+      if (!wantedSub.includes(name)) {
+        widget.removeIndicator(paneId, name)
+        delete nextSub[name]
+      }
+    }
+    for (const name of wantedSub) {
+      if (nextSub[name]) continue
+      const paneId = createIndicator(widget, name, true, undefined, extendData)
+      if (paneId) nextSub[name] = paneId
+    }
+
+    state.main.forEach(item => { if (nextMain.includes(item.name)) override(item, 'candle_pane') })
+    state.sub.forEach(item => { if (nextSub[item.name]) override(item, nextSub[item.name]) })
+    batch(() => {
+      setMainIndicators(nextMain)
+      setSubIndicators(nextSub)
+      bumpIndicators()
+    })
+  }
+
+  // ---- 십자선 ----
+  const emitCrosshair = (point: CrosshairInput | null) => {
+    crosshairListeners.forEach(listener => listener(point))
+  }
+
+  const handleCrosshairMove = (data: any) => {
+    if (crosshairListeners.size === 0 || !widget) return
+    if (!data?.kLineData || data.dataIndex !== data.realDataIndex) {
+      emitCrosshair(null)
+      return
+    }
+    let price: number | undefined
+    if (data.paneId === 'candle_pane' && typeof data.y === 'number') {
+      const converted = widget.convertFromPixel([{ x: data.x, y: data.y }], { paneId: 'candle_pane' })
+      price = (Array.isArray(converted) ? converted[0] : converted)?.value
+    }
+    emitCrosshair({ timestamp: data.kLineData.timestamp, price })
+  }
+
+  const handleCrosshairLeave = () => emitCrosshair(null)
+
+  const setCrosshair = (point: CrosshairInput | null) => {
+    if (!widget) return
+    const target = point ? resolveCrosshairTarget(point, widget.getDataList()) : null
+    if (!target) {
+      // paneId를 false로 주면 선 없이 마지막 봉 툴팁 상태로 돌아간다
+      widget.executeAction(ActionType.OnCrosshairChange, { paneId: false })
+      return
+    }
+    const converted = widget.convertToPixel([{ dataIndex: target.dataIndex, value: target.price }], { paneId: 'candle_pane' })
+    const coordinate = Array.isArray(converted) ? converted[0] : converted
+    const withPrice = target.price !== undefined && Number.isFinite(coordinate?.y)
+    widget.executeAction(ActionType.OnCrosshairChange, {
+      x: coordinate?.x,
+      y: withPrice ? coordinate?.y : 0,
+      // 가격을 맞출 수 없으면 존재하지 않는 패널을 지정해 세로선만 그린다
+      paneId: withPrice ? 'candle_pane' : 'oc_time_only'
+    })
+  }
+
 
   const toggleGridLines = () => {
     const next = !gridVisible()
@@ -506,6 +748,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const openShareModal = async () => {
     try {
       const drawings = syncSavedSnapshot(false)
+      if (drawings.length > SHARE_MAX_DRAWINGS) {
+        showToast(`작도가 ${SHARE_MAX_DRAWINGS}개를 넘으면 받는 쪽에서 열 수 없습니다`)
+        return
+      }
       const token = await encodeSharedChartState({
         symbol: symbol(),
         period: period(),
@@ -534,6 +780,33 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   }
 
+  const clearShareHash = () => {
+    try {
+      if (extractShareTokenFromHash(window.location.hash)) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      }
+    } catch {}
+  }
+
+  const isViewOf = (payload: SharedChartPayload): boolean =>
+    toMarketKey(symbol()) === toMarketKey(payload.symbol) &&
+    period().multiplier === payload.period.multiplier && period().timespan === payload.period.timespan
+
+  const changeView = (payload: SharedChartPayload) => {
+    batch(() => {
+      if (toMarketKey(symbol()) !== toMarketKey(payload.symbol)) setSymbol(payload.symbol)
+      if (period().multiplier !== payload.period.multiplier || period().timespan !== payload.period.timespan) setPeriod(payload.period)
+    })
+  }
+
+  const applySharedView = (payload: SharedChartPayload) => {
+    applyIndicatorState({
+      main: payload.mainIndicators.map(name => ({ name })),
+      sub: payload.subIndicators.map(name => ({ name }))
+    })
+    applyYAxisScaleType(payload.yAxisType ?? 'normal')
+  }
+
   const applyIncomingShareHash = async () => {
     if (typeof window === 'undefined') return
     const paneEl = (widgetRef as HTMLElement | undefined)?.closest('.oc-pane')
@@ -541,71 +814,109 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
     const token = extractShareTokenFromHash(window.location.hash)
     if (!token) return
-    const shared = await decodeSharedChartState(token)
-    if (!shared) return
-
-    try {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
-    } catch {}
-
-    const prevExisting = loadDrawingsFromStorage(props.storageKey, shared.symbol)
-    if (prevExisting.length > 0) undoStack.push(prevExisting)
-    saveDrawingsToStorage(props.storageKey, shared.symbol, shared.drawings)
-
-    if (shared.yAxisType) {
-      applyYAxisScaleType(shared.yAxisType)
+    const result = await inspectShareToken(token)
+    if (disposed || extractShareTokenFromHash(window.location.hash) !== token) return
+    if (!result.ok) {
+      clearShareHash()
+      showToast(`공유 링크를 열 수 없습니다: ${result.reason}`)
+      return
     }
-
-    // 지표 동기화
-    const extendData = buildExtendData(shared.symbol, shared.period)
-    const curMain = [...mainIndicators()]
-    for (const m of curMain) {
-      if (!shared.mainIndicators.includes(m)) {
-        widget?.removeIndicator('candle_pane', m)
-      }
-    }
-    for (const m of shared.mainIndicators) {
-      if (!curMain.includes(m)) {
-        createIndicator(widget, m, true, { id: 'candle_pane' }, extendData)
-      }
-    }
-    setMainIndicators([...shared.mainIndicators])
-
-    const curSub = { ...subIndicators() }
-    for (const [name, paneId] of Object.entries(curSub)) {
-      if (!shared.subIndicators.includes(name)) {
-        widget?.removeIndicator(paneId, name)
-        delete curSub[name]
-      }
-    }
-    for (const name of shared.subIndicators) {
-      if (!curSub[name]) {
-        const paneId = createIndicator(widget, name, true, undefined, extendData)
-        if (paneId) curSub[name] = paneId
-      }
-    }
-    setSubIndicators(curSub)
-
-    const curSym = symbol()
-    const curPer = period()
-    const sameSym = curSym.ticker === shared.symbol.ticker && (curSym.exchange ?? 'BINANCE_PERP') === (shared.symbol.exchange ?? 'BINANCE_PERP')
-    const samePer = curPer.multiplier === shared.period.multiplier && curPer.timespan === shared.period.timespan
-
-    if (!sameSym) setSymbol(shared.symbol)
-    if (!samePer) setPeriod(shared.period)
-    if (sameSym && samePer && session.bars.length > 0) {
-      applyDrawingsSnapshot(shared.drawings, session.bars, false)
-    }
-
-    const symLabel = shared.symbol.shortName ?? shared.symbol.ticker
-    showToast(`📨 공유받은 차트(${symLabel} · ${shared.period.text}, 작도 ${shared.drawings.length}개)를 불러왔습니다`)
+    // 여기서는 아무것도 저장하지 않는다. 사용자가 고른 뒤에만 반영한다
+    exitPreview()
+    setShareReceive({
+      payload: result.payload,
+      existingCount: loadDrawingsFromStorage(props.storageKey, result.payload.symbol).length
+    })
   }
 
-  const toggleDrawingBar = async () => {
+  const enterPreview = () => {
+    const payload = shareReceive()?.payload
+    if (!payload) return
+    setShareReceive(null)
+    clearShareHash()
+    const same = isViewOf(payload)
+    const restore = { symbol: symbol(), period: period(), indicators: getIndicatorState(), yAxis: yAxisType() }
+    batch(() => {
+      setPreview({ payload, key: toMarketKey(payload.symbol), restore })
+      changeView(payload)
+    })
+    applySharedView(payload)
+    if (same && session.isReady(session.generation)) applyDrawingsSnapshot(payload.drawings, session.bars)
+  }
+
+  /** 미리보기 전 상태로 되돌린다. keepSymbol을 주면 그 종목으로 빠져나간다 */
+  const exitPreview = (keepSymbol?: SymbolInfo) => {
+    const current = preview()
+    if (!current) {
+      if (keepSymbol) setSymbol(keepSymbol)
+      return
+    }
+    applyDrawingsSnapshot([], session.bars)
+    chartSymbol = null
+    applyIndicatorState(current.restore.indicators)
+    applyYAxisScaleType(current.restore.yAxis)
+    const shownSymbol = symbol()
+    const shownPeriod = period()
+    batch(() => {
+      setSymbol(keepSymbol ?? current.restore.symbol)
+      if (!keepSymbol) setPeriod(current.restore.period)
+      setPreview(null)
+    })
+    // 종목·주기가 그대로면 다시 조회하지 않으므로 여기서 저장된 작도를 올린다
+    if (symbol() === shownSymbol && period() === shownPeriod && session.isReady(session.generation)) {
+      restoreDrawingsForCurrentSymbol(session.bars)
+    }
+  }
+
+  const changeSymbol = (next: SymbolInfo) => exitPreview(next)
+
+  const commitShare = (mode: 'merge' | 'replace') => {
+    const payload = shareReceive()?.payload ?? preview()?.payload
+    if (!payload) return
+    exitPreview()
+    const result = commitSharedDrawings(mode, props.storageKey, payload)
+    if (!result.ok) {
+      showToast(result.reason)
+      return
+    }
+    setShareReceive(null)
+    clearShareHash()
+    publishDrawings(payload.symbol)
+
+    const key = toMarketKey(payload.symbol)
+    const onScreen = isViewOf(payload) && chartSymbol !== null && toMarketKey(chartSymbol) === key
+    applySharedView(payload)
+    if (onScreen) {
+      applyDrawingsSnapshot(result.after, session.bars)
+      undoStack.push(syncedBase)
+    } else {
+      pendingUndoSeed = { key, before: result.before }
+      changeView(payload)
+    }
+
+    const label = payload.symbol.shortName ?? payload.symbol.ticker
+    showToast(mode === 'merge'
+      ? `${label} 작도를 병합했습니다 (총 ${result.after.length}개)`
+      : `${label} 작도를 교체했습니다. Ctrl/⌘+Z로 되돌릴 수 있습니다`)
+  }
+
+  const cancelShare = () => {
+    setShareReceive(null)
+    clearShareHash()
+  }
+
+  const showDrawingBar = async (visible: boolean) => {
+    if (visible === drawingBarVisible()) return
     try {
-      await startTransition(() => setDrawingBarVisible(!drawingBarVisible()))
+      await startTransition(() => setDrawingBarVisible(visible))
       widget?.resize()
     } catch {}
+  }
+
+  const toggleDrawingBar = () => {
+    const next = !drawingBarVisible()
+    showDrawingBar(next)
+    props.onDrawingBarToggle?.(next)
   }
 
   const cycleMagnetMode = () => {
@@ -757,13 +1068,27 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     getLocale: () => locale(),
     setTimezone: (tz: string) => { setTimezone({ key: tz, text: translateTimezone(tz, locale()) }) },
     getTimezone: () => timezone().key,
-    setSymbol,
+    setSymbol: changeSymbol,
     getSymbol: () => symbol(),
     setPeriod,
     getPeriod: () => period(),
     exportDrawings,
     importDrawings,
-    clearDrawings
+    clearDrawings,
+    getChart: () => widget,
+    getIndicatorState,
+    applyIndicatorState,
+    setYAxisType: applyYAxisScaleType,
+    setCandleType: applyCandleType,
+    setDrawingBarVisible: showDrawingBar,
+    setColorPreset: applyColorPreset,
+    setCrosshair,
+    onCrosshairChange: callback => {
+      crosshairListeners.add(callback)
+      return () => { crosshairListeners.delete(callback) }
+    },
+    reloadDrawings,
+    resize: () => { widget?.resize() }
   })
 
   const documentResize = () => {
@@ -832,7 +1157,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       indicatorSettingModalParams().visible ||
       screenshotUrl().length > 0 ||
       shortcutModalVisible() ||
-      shareModalState().visible
+      shareModalState().visible ||
+      shareReceive() !== null
 
     if (otherModalOpen) {
       if (e.key === 'Escape') {
@@ -845,6 +1171,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         setScreenshotUrl('')
         setShortcutModalVisible(false)
         setShareModalState(prev => ({ ...prev, visible: false }))
+        if (shareReceive()) cancelShare()
       }
       return
     }
@@ -858,14 +1185,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       }
       if (!e.altKey && normKey === 'z') {
         e.preventDefault()
-        const snapshot = e.shiftKey ? undoStack.redo() : undoStack.undo()
-        if (snapshot) applyDrawingsSnapshot(snapshot, session.bars, false)
+        applyHistory(e.shiftKey ? 'redo' : 'undo')
         return
       }
       if (!e.altKey && normKey === 'y') {
         e.preventDefault()
-        const snapshot = undoStack.redo()
-        if (snapshot) applyDrawingsSnapshot(snapshot, session.bars, false)
+        applyHistory('redo')
         return
       }
       if (!e.altKey && normKey === 'd') {
@@ -1115,8 +1440,18 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     return [from, to]
   }
 
+  // 도형을 차트 밖에서 놓아 종료 콜백이 오지 않는 경우
+  const releasePointer = () => {
+    setTimeout(() => {
+      if (!pressedMoving || disposed) return
+      pressedMoving = false
+      persistDrawings()
+    }, 0)
+  }
+
   onMount(() => {
     registerCustomIndicators()
+    window.addEventListener('mouseup', releasePointer)
     window.addEventListener('resize', documentResize)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('hashchange', applyIncomingShareHash)
@@ -1185,6 +1520,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       priceUnitDom.className = 'klinecharts-pro-price-unit'
       priceUnitContainer?.appendChild(priceUnitDom)
 
+      widgetRef!.addEventListener('mouseleave', handleCrosshairLeave)
+      widget.subscribeAction(ActionType.OnCrosshairChange, handleCrosshairMove)
+
       xAxisDomRef = widget.getDom('x_axis_pane', DomPosition.Main)
       xAxisDomRef?.addEventListener('dblclick', resetChartView)
     }
@@ -1240,10 +1578,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         switch (data.iconId) {
           case 'visible': {
             widget?.overrideIndicator({ name: data.indicatorName, visible: true }, data.paneId)
+            bumpIndicators()
             break
           }
           case 'invisible': {
             widget?.overrideIndicator({ name: data.indicatorName, visible: false }, data.paneId)
+            bumpIndicators()
             break
           }
           case 'setting': {
@@ -1272,8 +1612,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   })
 
   onCleanup(() => {
+    disposed = true
     session.begin()
     stopReplayTimer()
+    drawingSubscriber.dispose()
+    crosshairListeners.clear()
+    window.removeEventListener('mouseup', releasePointer)
+    ;(widgetRef as HTMLElement | undefined)?.removeEventListener('mouseleave', handleCrosshairLeave)
     xAxisDomRef?.removeEventListener('dblclick', resetChartView)
     props.datafeed.unsubscribe(symbol(), period())
     window.removeEventListener('resize', documentResize)
@@ -1286,7 +1631,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const s = symbol()
     if (priceUnitDom) {
       if (s?.priceCurrency) {
-        priceUnitDom.innerHTML = s.priceCurrency.toLocaleUpperCase()
+        priceUnitDom.textContent = s.priceCurrency.toLocaleUpperCase()
         priceUnitDom.style.display = 'flex'
       } else {
         priceUnitDom.style.display = 'none'
@@ -1334,21 +1679,28 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   })
 
   createEffect(() => {
-    const payload = {
+    const state = {
       symbol: symbol(),
       period: period(),
       mainIndicators: mainIndicators(),
       subIndicators: subIndicators(),
-      theme: theme()
+      theme: theme(),
+      yAxisType: yAxisType(),
+      candleType: candleType(),
+      timezone: timezone().key
     }
+    indicatorRevision()
+    // 미리보기 중의 상태는 저장하지 않는다
+    if (preview()) return
     untrack(() => {
-      props.onWorkspaceChange?.(payload)
+      props.onWorkspaceChange?.({ ...state, indicatorState: getIndicatorState() })
     })
   })
 
   createEffect(() => {
     const t = theme()
     widget?.setStyles(t)
+    untrack(applyColorStyles)
     const color = t === 'dark' ? '#929AA5' : '#76808F'
     widget?.setStyles({
       indicator: {
@@ -1465,7 +1817,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           datafeed={props.datafeed}
           initialQuery={symbolSearchInitialQuery()}
           favorites={props.favorites}
-          onSymbolSelected={s => { setSymbol(s) }}
+          onSymbolSelected={s => { changeSymbol(s) }}
           onClose={() => { setSymbolSearchModalVisible(false) }}/>
       </Show>
       <Show when={shortcutModalVisible()}>
@@ -1481,6 +1833,18 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onCopied={msg => showToast(msg)}
           onClose={() => setShareModalState(prev => ({ ...prev, visible: false }))}
         />
+      </Show>
+      <Show when={shareReceive()}>
+        {pending => (
+          <ShareReceiveModal
+            payload={pending().payload}
+            existingCount={pending().existingCount}
+            onPreview={enterPreview}
+            onMerge={() => commitShare('merge')}
+            onReplace={() => commitShare('replace')}
+            onCancel={cancelShare}
+          />
+        )}
       </Show>
       <Show when={quickPeriodText().length > 0}>
         <QuickPeriodHud
@@ -1544,6 +1908,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onClose={() => { setSettingModalVisible(false) }}
           onChange={style => {
             widget?.setStyles(style)
+            syncStyleSignals()
           }}
           onRestoreDefault={(options: SelectDataSourceItem[]) => {
             const style = {}
@@ -1552,6 +1917,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               lodashSet(style, key, utils.formatValue(widgetDefaultStyles(), key))
             })
             widget?.setStyles(style)
+            syncStyleSignals()
           }}
         />
       </Show>
@@ -1570,6 +1936,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onConfirm={(params)=> {
             const modalParams = indicatorSettingModalParams()
             widget?.overrideIndicator({ name: modalParams.indicatorName, calcParams: params }, modalParams.paneId)
+            bumpIndicators()
           }}
         />
       </Show>
@@ -1615,6 +1982,16 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onStepForward={() => renderReplaySlice(replayCursor() + 1)}
           onExit={exitReplay}
         />
+      </Show>
+      <Show when={preview()}>
+        <div class="klinecharts-pro-share-preview-banner">
+          <span>
+            공유 차트 미리보기 · {preview()!.payload.symbol.shortName ?? preview()!.payload.symbol.ticker} {preview()!.payload.period.text} · 저장되지 않습니다
+          </span>
+          <button type="button" onClick={() => commitShare('merge')}>내 작도와 병합</button>
+          <button type="button" onClick={() => commitShare('replace')}>교체</button>
+          <button type="button" onClick={() => exitPreview()}>미리보기 닫기</button>
+        </div>
       </Show>
       <div
         class="klinecharts-pro-content">

@@ -47,6 +47,17 @@ export class UndoStack<T> {
     return this._clone(this._current)
   }
 
+  current (): T {
+    return this._clone(this._current)
+  }
+
+  /** 다른 패널·탭의 변경을 이력 전체에 반영할 때 쓴다 */
+  map (transform: (value: T) => T): void {
+    this._past = this._past.map(v => this._clone(transform(v)))
+    this._future = this._future.map(v => this._clone(transform(v)))
+    this._current = this._clone(transform(this._current))
+  }
+
   canUndo (): boolean {
     return this._past.length > 0
   }

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { KLineData, Styles, DeepPartial } from 'klinecharts'
+import { KLineData, Styles, DeepPartial, Chart } from 'klinecharts'
 
 export interface ExtendedKLineData extends KLineData {
   takerBuyVolume?: number
@@ -115,6 +115,39 @@ export interface ReferralPluginOptions {
   onUidGuideClick?: (exchange: ReferralExchange) => void
 }
 
+export type ColorPreset = 'global' | 'korean'
+
+export type PriceAxisType = 'normal' | 'percentage' | 'log'
+
+export interface IndicatorState {
+  name: string
+  calcParams?: number[]
+  visible?: boolean
+}
+
+export interface IndicatorStateSet {
+  main: IndicatorState[]
+  sub: IndicatorState[]
+}
+
+export interface CrosshairInput {
+  timestamp: number
+  price?: number
+  sameSymbol?: boolean
+}
+
+export interface ChartWorkspaceState {
+  symbol: SymbolInfo
+  period: Period
+  mainIndicators: string[]
+  subIndicators: Record<string, string>
+  theme: string
+  indicatorState?: IndicatorStateSet
+  yAxisType?: PriceAxisType
+  candleType?: string
+  timezone?: string
+}
+
 export interface ChartProOptions {
   container: string | HTMLElement
   styles?: DeepPartial<Styles>
@@ -136,7 +169,9 @@ export interface ChartProOptions {
   favorites?: FavoriteControls
   /** `[` `]` `Esc` 복기 단축키. 처리했으면 true */
   onReviewKey?: (action: 'prev' | 'next' | 'exit') => boolean
-  onWorkspaceChange?: (state: { symbol: SymbolInfo, period: Period, mainIndicators: string[], subIndicators: Record<string, string>, theme: string }) => void
+  onWorkspaceChange?: (state: ChartWorkspaceState) => void
+  /** 패널 안에서 작도 도구바를 켜고 끌 때 호출 */
+  onDrawingBarToggle?: (visible: boolean) => void
 }
 
 export interface ChartPro {
@@ -155,4 +190,15 @@ export interface ChartPro {
   exportDrawings(): string
   importDrawings(json: string): number
   clearDrawings(): void
+  getChart?(): Chart | null
+  getIndicatorState?(): IndicatorStateSet
+  applyIndicatorState?(state: IndicatorStateSet): void
+  setYAxisType?(type: PriceAxisType): void
+  setCandleType?(type: string): void
+  setDrawingBarVisible?(visible: boolean): void
+  setColorPreset?(preset: ColorPreset): void
+  setCrosshair?(point: CrosshairInput | null): void
+  onCrosshairChange?(callback: (point: CrosshairInput | null) => void): () => void
+  reloadDrawings?(): void
+  resize?(): void
 }

@@ -1,4 +1,5 @@
 import { Component, Show, createSignal, onCleanup, onMount } from 'solid-js'
+import { SharedChartPayload } from './shareChartHelpers'
 
 export interface ShareChartModalProps {
   symbolLabel: string
@@ -139,6 +140,69 @@ const ShareChartModal: Component<ShareChartModalProps> = props => {
             <button type="button" class="secondary" onClick={handleDownloadPng}>
               💾 PNG 이미지 저장
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export interface ShareReceiveModalProps {
+  payload: SharedChartPayload
+  existingCount: number
+  onPreview: () => void
+  onMerge: () => void
+  onReplace: () => void
+  onCancel: () => void
+}
+
+/** 받은 링크의 문자열은 모두 JSX 바인딩(텍스트 노드)으로만 표시한다 */
+export const ShareReceiveModal: Component<ShareReceiveModalProps> = props => {
+  onMount(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        props.onCancel()
+      }
+    }
+    window.addEventListener('keydown', handleKey, true)
+    onCleanup(() => window.removeEventListener('keydown', handleKey, true))
+  })
+
+  const indicators = () => [...props.payload.mainIndicators, ...props.payload.subIndicators]
+  const symbolLabel = () => props.payload.symbol.shortName ?? props.payload.symbol.ticker
+
+  return (
+    <div class="klinecharts-pro-modal klinecharts-pro-share-backdrop">
+      <div class="klinecharts-pro-share-modal" role="dialog" aria-label="공유받은 차트 열기">
+        <div class="share-modal-header">
+          <div class="title-wrap">
+            <span class="title">공유받은 차트</span>
+          </div>
+          <button type="button" class="close-btn" onClick={props.onCancel} title="취소 (Esc)">×</button>
+        </div>
+
+        <dl class="share-summary">
+          <dt>종목</dt>
+          <dd>{symbolLabel()} <span class="muted">{props.payload.symbol.exchange ?? 'BINANCE_PERP'}</span></dd>
+          <dt>시간봉</dt>
+          <dd>{props.payload.period.text}</dd>
+          <dt>작도</dt>
+          <dd>{props.payload.drawings.length}개</dd>
+          <dt>지표</dt>
+          <dd>{indicators().length}개 <span class="muted">{indicators().join(', ')}</span></dd>
+        </dl>
+        <div class="share-note">
+          이 종목에 저장된 내 작도는 {props.existingCount}개입니다. 선택하기 전까지는 아무것도 바뀌지 않습니다.
+        </div>
+
+        <div class="share-section">
+          <div class="share-btn-row">
+            <button type="button" class="secondary" onClick={props.onPreview}>미리보기</button>
+            <button type="button" class="primary" onClick={props.onMerge}>내 작도와 병합</button>
+            <button type="button" class="secondary" onClick={props.onReplace}>교체 (기존 작도 백업)</button>
+            <button type="button" class="secondary" onClick={props.onCancel}>취소</button>
           </div>
         </div>
       </div>
