@@ -91,7 +91,7 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
       <div class="oc-layout-group" title="화면 분할">
         <For each={LAYOUT_MODES}>
           {mode => (
-            <button type="button" class={props.layout === mode ? 'active' : ''} onClick={() => props.onLayout(mode)}>
+            <button type="button" class={props.layout === mode ? 'active' : ''} onClick={() => { props.onLayout(mode); setOpen(false) }}>
               {LAYOUT_LABELS[mode]}
             </button>
           )}
