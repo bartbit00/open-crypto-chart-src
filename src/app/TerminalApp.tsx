@@ -1,6 +1,7 @@
 import { Component, For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
 import {
   DEFAULT_CRYPTO_SYMBOLS,
+  FavoriteControls,
   KLineChartPro,
   MultiExchangeDatafeed,
   Period,
@@ -13,14 +14,17 @@ import type { LiveMarketSummary } from '../datafeed/MultiExchangeDatafeed'
 import { binanceMiniTicker } from '../datafeed/live/binanceMiniTicker'
 import { upbitLive } from '../datafeed/live/upbitLive'
 import { getMarketCapability } from '../datafeed/marketCapabilities'
-import { exchangeOf, MarketExchange, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
+import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
+import { catalogKeyMap, getCatalogSymbols, subscribeCatalog } from '../datafeed/symbolCatalog'
+import ReviewBar from './components/ReviewBar'
+import WatchlistPanel, { EXCHANGE_LABELS } from './components/WatchlistPanel'
+import { createReviewQueue, neighborSymbol, ReviewQueue, reviewSymbol, stepReview } from './stores/reviewQueue'
+import { hasSymbol, hydrateSymbols, loadWatchlists, saveWatchlists, toggleSymbol, WatchlistState } from './stores/watchlistStore'
 import { getNormalizedKey } from '../plugins/shortcutHelpers'
 
 type LayoutMode = '1' | '2h' | '2v' | '4'
-type WatchTab = 'fav' | 'futures' | 'synthetic' | 'multi'
 
 const STORAGE_KEY = 'open-crypto-chart-terminal'
-const FAV_STORAGE_KEY = 'open-crypto-chart-favs'
 
 const DEFAULT_PERIODS: Period[] = [
   { multiplier: 15, timespan: 'minute', text: '15m' },
@@ -29,23 +33,6 @@ const DEFAULT_PERIODS: Period[] = [
   { multiplier: 1, timespan: 'day', text: '1D' }
 ]
 
-const DEFAULT_FAVS = [
-  'BINANCE_PERP:BTCUSDT',
-  'BINANCE_PERP:ETHUSDT',
-  'BINANCE_PERP:SOLUSDT',
-  'SYNTHETIC:KIMP:BTC',
-  'SYNTHETIC:RATIO:ETHBTC'
-]
-
-const EXCHANGE_LABELS: Record<MarketExchange, string> = {
-  BINANCE_PERP: 'Binance 선물',
-  BINANCE_SPOT: 'Binance 현물',
-  BYBIT_PERP: 'Bybit 선물',
-  OKX_PERP: 'OKX 선물',
-  UPBIT_KRW: '업비트',
-  SYNTHETIC: '합성'
-}
-
 const FEED_LABELS = {
   live: '실시간',
   polling: '10초 갱신',
@@ -53,23 +40,8 @@ const FEED_LABELS = {
   connecting: '연결 중'
 }
 
-const PERP_WATCH_TICKERS = new Set(
-  DEFAULT_CRYPTO_SYMBOLS.filter(s => s.exchange === 'BINANCE_PERP').map(s => s.ticker)
-)
-
 const signed = (value: number, digits = 2): string => `${value >= 0 ? '+' : ''}${value.toFixed(digits)}%`
 const tone = (value: number): string => value >= 0 ? 'pos' : 'neg'
-
-function loadFavorites (): string[] {
-  try {
-    const raw = localStorage.getItem(FAV_STORAGE_KEY)
-    if (!raw) return DEFAULT_FAVS
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_FAVS
-  } catch {
-    return DEFAULT_FAVS
-  }
-}
 
 interface ChartPaneProps {
   paneIndex: number
@@ -82,6 +54,8 @@ interface ChartPaneProps {
   onFocus: () => void
   onInstanceReady: (chart: KLineChartPro) => void
   onWorkspaceChange?: (symbol: SymbolInfo, period: Period, main: string[], sub: string[]) => void
+  favorites: FavoriteControls
+  onReviewKey: (action: 'prev' | 'next' | 'exit') => boolean
 }
 
 const ChartPane: Component<ChartPaneProps> = props => {
@@ -104,6 +78,8 @@ const ChartPane: Component<ChartPaneProps> = props => {
       subIndicators: props.subIndicators,
       datafeed,
       storageKey: STORAGE_KEY,
+      favorites: props.favorites,
+      onReviewKey: props.onReviewKey,
       watermark: '<span class="oc-watermark">OPEN CRYPTO TERMINAL</span>',
       referral: {
         enabled: true,
@@ -146,8 +122,10 @@ const TerminalApp: Component = () => {
   const [syncSymbol, setSyncSymbol] = createSignal(true)
   const [activePaneIdx, setActivePaneIdx] = createSignal(0)
   const [watchlistOpen, setWatchlistOpen] = createSignal(true)
-  const [watchTab, setWatchTab] = createSignal<WatchTab>('futures')
-  const [favKeys, setFavKeys] = createSignal<string[]>(loadFavorites())
+  const [watchlists, setWatchlists] = createSignal<WatchlistState>(loadWatchlists())
+  const [catalog, setCatalog] = createSignal<SymbolInfo[]>(DEFAULT_CRYPTO_SYMBOLS)
+  const [review, setReview] = createSignal<ReviewQueue | null>(null)
+  let visibleSymbols: SymbolInfo[] = []
 
   const [paneSymbols, setPaneSymbols] = createSignal<SymbolInfo[]>([
     saved?.symbol ?? DEFAULT_CRYPTO_SYMBOLS[0],
@@ -169,7 +147,6 @@ const TerminalApp: Component = () => {
   const [kimpPrices, setKimpPrices] = createSignal<{ usdt?: number, btcKrw?: number, btcUsd?: number }>({})
   const [restOkAt, setRestOkAt] = createSignal(0)
   const [now, setNow] = createSignal(Date.now())
-  const [watchTickers, setWatchTickers] = createSignal<Record<string, { price: number, pct: number }>>({})
 
   const paneInstances: Array<KLineChartPro | null> = [null, null, null, null]
 
@@ -184,15 +161,14 @@ const TerminalApp: Component = () => {
 
   const activeKey = createMemo(() => toMarketKey(activeSymbol()))
 
-  const toggleFav = (s: SymbolInfo, e: MouseEvent) => {
-    e.stopPropagation()
-    const key = toMarketKey(s)
-    const cur = favKeys()
-    const next = cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key]
-    setFavKeys(next)
-    try {
-      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(next))
-    } catch {}
+  const updateWatchlists = (next: WatchlistState) => {
+    setWatchlists(next)
+    saveWatchlists(next)
+  }
+
+  const favorites: FavoriteControls = {
+    isFavorite: s => hasSymbol(watchlists(), s),
+    toggle: s => updateWatchlists(toggleSymbol(watchlists(), s))
   }
 
   const selectWatchSymbol = (s: SymbolInfo) => {
@@ -210,34 +186,69 @@ const TerminalApp: Component = () => {
     }
   }
 
-  const filteredWatchSymbols = createMemo(() => {
-    const tab = watchTab()
-    if (tab === 'fav') {
-      const favSet = new Set(favKeys())
-      return DEFAULT_CRYPTO_SYMBOLS.filter(s => favSet.has(toMarketKey(s)))
+  const startReview = (label: string, symbols: SymbolInfo[]) => {
+    const queue = createReviewQueue('watchlist', label, symbols, activeSymbol())
+    if (!queue) return
+    setReview(queue)
+    selectWatchSymbol(reviewSymbol(queue))
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+  }
+
+  const closeReview = () => {
+    setReview(null)
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 30)
+  }
+
+  const returnFromReview = () => {
+    const queue = review()
+    if (!queue) return
+    selectWatchSymbol(queue.returnTo)
+    closeReview()
+  }
+
+  const handleReviewKey = (action: 'prev' | 'next' | 'exit'): boolean => {
+    const queue = review()
+    if (action === 'exit') {
+      if (!queue) return false
+      closeReview()
+      return true
     }
-    if (tab === 'futures') {
-      return DEFAULT_CRYPTO_SYMBOLS.filter(s => s.exchange === 'BINANCE_PERP' || s.exchange === 'BINANCE_SPOT')
+    const delta = action === 'prev' ? -1 : 1
+    if (queue) {
+      const next = stepReview(queue, delta)
+      if (next !== queue) {
+        setReview(next)
+        selectWatchSymbol(reviewSymbol(next))
+      }
+      return true
     }
-    if (tab === 'synthetic') {
-      return DEFAULT_CRYPTO_SYMBOLS.filter(s => s.exchange === 'SYNTHETIC')
-    }
-    return DEFAULT_CRYPTO_SYMBOLS.filter(s => s.exchange === 'BYBIT_PERP' || s.exchange === 'OKX_PERP' || s.exchange === 'UPBIT_KRW')
+    const symbol = neighborSymbol(visibleSymbols, activeSymbol(), delta)
+    if (symbol) selectWatchSymbol(symbol)
+    return true
+  }
+
+  // 분할 수를 줄이면 활성 패널 번호를 범위 안으로
+  createEffect(() => {
+    const last = paneIndices().length - 1
+    if (activePaneIdx() > last) setActivePaneIdx(last)
   })
 
   onMount(() => {
     document.documentElement.setAttribute('data-theme', theme())
     const clock = setInterval(() => setNow(Date.now()), 2000)
     const offMini = binanceMiniTicker.subscribe(rows => {
-      const changes: Record<string, { price: number, pct: number }> = {}
       for (const row of rows) {
         const key = `BINANCE_PERP:${row.symbol}`
-        if (PERP_WATCH_TICKERS.has(row.symbol)) changes[key] = { price: row.price, pct: row.changePct }
         if (row.symbol === 'BTCUSDT') setKimpPrices(prev => ({ ...prev, btcUsd: row.price }))
         if (key === activeKey()) setLiveQuote({ key, price: row.price, pct: row.changePct })
       }
-      if (Object.keys(changes).length > 0) setWatchTickers(prev => ({ ...prev, ...changes }))
     })
+    const offCatalog = subscribeCatalog(symbols => {
+      setCatalog(symbols)
+      const hydrated = hydrateSymbols(watchlists(), catalogKeyMap(symbols))
+      if (hydrated !== watchlists()) updateWatchlists(hydrated)
+    })
+    getCatalogSymbols().catch(() => {})
     const offUsdt = upbitLive.subscribeTicker('KRW-USDT', t => setKimpPrices(prev => ({ ...prev, usdt: t.price })))
     const offBtc = upbitLive.subscribeTicker('KRW-BTC', t => setKimpPrices(prev => ({ ...prev, btcKrw: t.price })))
 
@@ -294,6 +305,7 @@ const TerminalApp: Component = () => {
     onCleanup(() => {
       clearInterval(clock)
       offMini()
+      offCatalog()
       offUsdt()
       offBtc()
       window.removeEventListener('keydown', handleGlobalShortcuts)
@@ -490,6 +502,16 @@ const TerminalApp: Component = () => {
         </div>
       </header>
 
+      <Show when={review()}>
+        <ReviewBar
+          queue={review()!}
+          onPrev={() => handleReviewKey('prev')}
+          onNext={() => handleReviewKey('next')}
+          onReturn={returnFromReview}
+          onClose={closeReview}
+        />
+      </Show>
+
       <div class="oc-workspace">
         <div class={`oc-chart-grid layout-${layout()}`}>
           <For each={paneIndices()}>
@@ -503,6 +525,8 @@ const TerminalApp: Component = () => {
                 mainIndicators={mainIndicators()}
                 subIndicators={subIndicators()}
                 onFocus={() => setActivePaneIdx(idx)}
+                favorites={favorites}
+                onReviewKey={handleReviewKey}
                 onInstanceReady={chart => {
                   paneInstances[idx] = chart
                   if (idx === 0) {
@@ -533,47 +557,16 @@ const TerminalApp: Component = () => {
           </For>
         </div>
 
-        <Show when={watchlistOpen()}>
-          <aside class="oc-watchlist">
-            <div class="wl-tabs">
-              <button type="button" class={watchTab() === 'fav' ? 'active' : ''} onClick={() => setWatchTab('fav')}>★ 즐겨찾기</button>
-              <button type="button" class={watchTab() === 'futures' ? 'active' : ''} onClick={() => setWatchTab('futures')}>선물</button>
-              <button type="button" class={watchTab() === 'synthetic' ? 'active' : ''} onClick={() => setWatchTab('synthetic')}>김프·갭</button>
-              <button type="button" class={watchTab() === 'multi' ? 'active' : ''} onClick={() => setWatchTab('multi')}>타거래소</button>
-            </div>
-            <div class="wl-list">
-              <For each={filteredWatchSymbols()}>
-                {sym => {
-                  const isFav = () => favKeys().includes(toMarketKey(sym))
-                  const isSelected = () => toMarketKey(activeSymbol()) === toMarketKey(sym)
-                  const tick = () => watchTickers()[toMarketKey(sym)]
-                  return (
-                    <div
-                      class={`wl-row ${isSelected() ? 'selected' : ''}`}
-                      onClick={() => selectWatchSymbol(sym)}
-                    >
-                      <div class="wl-left">
-                        <button type="button" class={`star-btn ${isFav() ? 'on' : ''}`} onClick={e => toggleFav(sym, e)}>★</button>
-                        <div>
-                          <div class="wl-sym">{sym.shortName ?? sym.ticker}</div>
-                          <div class="wl-ex">{sym.exchange}</div>
-                        </div>
-                      </div>
-                      <div class="wl-right">
-                        <Show when={tick()} fallback={<span class="wl-ex">열기</span>}>
-                          <div class="wl-px">{tick()!.price.toLocaleString()}</div>
-                          <div class={`wl-pct ${tick()!.pct >= 0 ? 'pos' : 'neg'}`}>
-                            {tick()!.pct >= 0 ? '+' : ''}{tick()!.pct.toFixed(2)}%
-                          </div>
-                        </Show>
-                      </div>
-                    </div>
-                  )
-                }}
-              </For>
-            </div>
-          </aside>
-        </Show>
+        <WatchlistPanel
+          open={watchlistOpen()}
+          state={watchlists()}
+          catalog={catalog()}
+          activeSymbol={activeSymbol()}
+          onChange={updateWatchlists}
+          onSelect={selectWatchSymbol}
+          onStartReview={startReview}
+          onVisibleChange={symbols => { visibleSymbols = symbols }}
+        />
       </div>
     </div>
   )

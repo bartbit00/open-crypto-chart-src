@@ -13,6 +13,27 @@
   }
 }
 
+.@{prefix-cls}-symbol-search-modal-chips {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  button {
+    padding: 2px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--klinecharts-pro-border-color);
+    background: transparent;
+    color: var(--klinecharts-pro-text-second-color);
+    font-size: 12px;
+    cursor: pointer;
+
+    &.active {
+      border-color: #1677ff;
+      color: #1677ff;
+    }
+  }
+}
+
 .@{prefix-cls}-symbol-search-modal-list {
   height: 400px;
   margin-left: -20px;
@@ -31,11 +52,33 @@
         height: 16px;
         margin-right: 6px;
       }
+      .star {
+        border: none;
+        background: transparent;
+        color: var(--klinecharts-pro-text-second-color);
+        cursor: pointer;
+        padding: 0 8px 0 0;
+
+        &.on { color: #fbbf24; }
+      }
       span {
-        width: 300px;
+        width: 250px;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+      }
+      em {
+        font-style: normal;
+        font-size: 11px;
+        margin-left: 6px;
+        color: var(--klinecharts-pro-text-second-color);
+
+        &.tradfi {
+          color: #f59e0b;
+          border: 1px solid currentColor;
+          border-radius: 3px;
+          padding: 0 4px;
+        }
       }
     }
   }

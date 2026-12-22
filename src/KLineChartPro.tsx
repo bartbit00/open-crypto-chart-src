@@ -74,6 +74,8 @@ export default class KLineChartPro implements ChartPro {
           storageKey={options.storageKey}
           referral={options.referral}
           toolbarExtraSlot={options.toolbarExtraSlot}
+          favorites={options.favorites}
+          onReviewKey={options.onReviewKey}
           onWorkspaceChange={options.onWorkspaceChange}/>
       ),
       this._container

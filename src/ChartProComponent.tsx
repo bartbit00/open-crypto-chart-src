@@ -39,7 +39,7 @@ import ReplayBar from './plugins/replayBar'
 import ChartContextMenu, { ChartContextMenuState, YAxisScaleType } from './plugins/contextMenu'
 import { buildInstantPositionPoints } from './plugins/contextMenuHelpers'
 import { QuickPeriodHud, ShortcutHelpModal } from './plugins/shortcutModal'
-import { getNormalizedKey, parseQuickPeriodInput } from './plugins/shortcutHelpers'
+import { getNormalizedKey, parseQuickPeriodInput, resolveBracketAction } from './plugins/shortcutHelpers'
 import ShareChartModal from './plugins/shareModal'
 import {
   buildShareUrl,
@@ -68,11 +68,13 @@ import {
 
 import { SymbolInfo, Period, ChartProOptions, ChartPro, ExtendedKLineData, PriceAlertItem } from './types'
 
-export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'storageKey' | 'referral' | 'toolbarExtraSlot' | 'onWorkspaceChange'>> {
+export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'storageKey' | 'referral' | 'toolbarExtraSlot' | 'onWorkspaceChange' | 'favorites' | 'onReviewKey'>> {
   storageKey?: string
   referral?: ChartProOptions['referral']
   toolbarExtraSlot?: ChartProOptions['toolbarExtraSlot']
   onWorkspaceChange?: ChartProOptions['onWorkspaceChange']
+  favorites?: ChartProOptions['favorites']
+  onReviewKey?: ChartProOptions['onReviewKey']
   ref: (chart: ChartPro) => void
 }
 
@@ -883,8 +885,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
 
     if (e.key === 'Escape') {
+      const dismissing = contextMenu().visible || selectedOverlay() !== null
       setContextMenu(prev => ({ ...prev, visible: false }))
       setSelectedOverlay(null)
+      if (!dismissing && !replayActive() && props.onReviewKey?.('exit')) e.preventDefault()
       return
     }
 
@@ -919,14 +923,22 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         toggleReplayPlay()
         return
       }
-      if (normKey === '[') {
+    }
+
+    if (!e.altKey && (!e.shiftKey || replayActive())) {
+      // 다른 분할 패널의 모달도 확인한다
+      const action = resolveBracketAction(normKey, {
+        typing: e.isComposing,
+        modalOpen: document.querySelector('.klinecharts-pro-modal') !== null,
+        replayActive: replayActive()
+      })
+      if (action === 'bar-prev' || action === 'bar-next') {
         e.preventDefault()
-        renderReplaySlice(replayCursor() - 1)
+        renderReplaySlice(replayCursor() + (action === 'bar-prev' ? -1 : 1))
         return
       }
-      if (normKey === ']') {
+      if (action && props.onReviewKey?.(action)) {
         e.preventDefault()
-        renderReplaySlice(replayCursor() + 1)
         return
       }
     }
@@ -1452,6 +1464,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           locale={locale()}
           datafeed={props.datafeed}
           initialQuery={symbolSearchInitialQuery()}
+          favorites={props.favorites}
           onSymbolSelected={s => { setSymbol(s) }}
           onClose={() => { setSymbolSearchModalVisible(false) }}/>
       </Show>

@@ -76,7 +76,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Alt', '3'], description: '상하 2분할 차트 전환' },
       { keys: ['Alt', '4'], description: '4분할 차트 전환' },
       { keys: ['Tab'], description: '다음 활성 차트 패널로 포커스 전환' },
-      { keys: ['Alt', 'W'], description: '우측 관심종목 사이드바 열기 / 닫기' }
+      { keys: ['Alt', 'W'], description: '우측 관심종목 사이드바 열기 / 닫기' },
+      { keys: ['[ / ]'], description: '관심종목 이전 / 다음 (바 리플레이 중에는 이전 / 다음 봉)' },
+      { keys: ['Esc'], description: '연속 복기 종료' }
     ]
   }
 ]
@@ -218,4 +220,16 @@ export function parseQuickPeriodInput (
 
   const period = matchOrCreatePeriod(num, timespan, `${num}${suffix}`, availablePeriods)
   return { period, label: `${period.text} (${formatUnitLabel(period.multiplier, period.timespan)})` }
+}
+
+export type BracketAction = 'bar-prev' | 'bar-next' | 'prev' | 'next' | null
+
+/** `[` `]` 우선순위: 입력창·IME → 모달 → 바 리플레이 → 연속 복기·관심종목 순회 */
+export function resolveBracketAction (
+  normKey: string,
+  ctx: { typing?: boolean, modalOpen?: boolean, replayActive?: boolean }
+): BracketAction {
+  if ((normKey !== '[' && normKey !== ']') || ctx.typing || ctx.modalOpen) return null
+  if (ctx.replayActive) return normKey === '[' ? 'bar-prev' : 'bar-next'
+  return normKey === '[' ? 'prev' : 'next'
 }

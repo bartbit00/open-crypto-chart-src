@@ -54,7 +54,9 @@ import {
   BonusEventPreset,
   PriceAlertItem,
   ReferralPluginOptions,
-  SubscribeOptions
+  SubscribeOptions,
+  SymbolSearchOptions,
+  FavoriteControls
 } from './types'
 
 import './index.less'
@@ -99,6 +101,8 @@ export type {
   PriceAlertItem,
   ReferralPluginOptions,
   SubscribeOptions,
+  SymbolSearchOptions,
+  FavoriteControls,
   FxSnapshot,
   LiveMarketSummary
 }

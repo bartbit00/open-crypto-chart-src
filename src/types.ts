@@ -30,6 +30,20 @@ export interface SymbolInfo {
   priceCurrency?: string
   type?: string
   logo?: string
+  assetClass?: 'crypto' | 'tradfi' | 'fx' | 'commodity' | 'index' | 'synthetic'
+  koName?: string
+  aliases?: string[]
+  quoteVolume24h?: number
+  isPerpTradfi?: boolean
+}
+
+export interface SymbolSearchOptions {
+  category?: string
+}
+
+export interface FavoriteControls {
+  isFavorite: (symbol: SymbolInfo) => boolean
+  toggle: (symbol: SymbolInfo) => void
 }
 
 export interface Period {
@@ -46,7 +60,7 @@ export interface SubscribeOptions {
 }
 
 export interface Datafeed {
-  searchSymbols (search?: string): Promise<SymbolInfo[]>
+  searchSymbols (search?: string, options?: SymbolSearchOptions): Promise<SymbolInfo[]>
   getHistoryKLineData (symbol: SymbolInfo, period: Period, from: number, to: number): Promise<ExtendedKLineData[]>
   subscribe (symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback, opts?: SubscribeOptions): void
   unsubscribe (symbol: SymbolInfo, period: Period): void
@@ -118,6 +132,10 @@ export interface ChartProOptions {
   storageKey?: string
   referral?: ReferralPluginOptions
   toolbarExtraSlot?: (container: HTMLElement) => void
+  /** 검색 모달의 관심종목 ★ 토글 */
+  favorites?: FavoriteControls
+  /** `[` `]` `Esc` 복기 단축키. 처리했으면 true */
+  onReviewKey?: (action: 'prev' | 'next' | 'exit') => boolean
   onWorkspaceChange?: (state: { symbol: SymbolInfo, period: Period, mainIndicators: string[], subIndicators: Record<string, string>, theme: string }) => void
 }
 

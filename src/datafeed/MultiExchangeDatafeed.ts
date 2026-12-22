@@ -1,4 +1,4 @@
-import { Datafeed, DatafeedSubscribeCallback, ExtendedKLineData, Period, SubscribeOptions, SymbolInfo } from '../types'
+import { Datafeed, DatafeedSubscribeCallback, ExtendedKLineData, Period, SubscribeOptions, SymbolInfo, SymbolSearchOptions } from '../types'
 import { aggregateBars, LiveTick, mergeBars, rollLiveBar } from './barMath'
 import { exchangeOf, MarketExchange, MarketKey, normalizeTicker, toMarketKey } from './marketKey'
 import { getMarketCapability, MARKET_CAPABILITIES, UPBIT_CANDLE_UNITS, upbitCandleUnit } from './marketCapabilities'
@@ -6,6 +6,9 @@ import { RateLimitError, upbitQueue } from './net/rateLimitedQueue'
 import { createReconnectingSocket } from './net/reconnectingSocket'
 import { upbitLive } from './live/upbitLive'
 import { binanceMiniTicker } from './live/binanceMiniTicker'
+import { DEFAULT_CRYPTO_SYMBOLS } from './defaultSymbols'
+import { getCatalogSymbols } from './symbolCatalog'
+import { rankSymbols, SearchCategory } from '../search/symbolSearch'
 
 export type SupportedExchange = MarketExchange
 
@@ -31,8 +34,6 @@ const fundingCache = new Map<string, { fetchedAt: number, data: Array<{ timestam
 const lastHistoryBars = new Map<string, ExtendedKLineData>()
 const inflight = new Map<string, Promise<unknown>>()
 let usdKrwCache: { fetchedAt: number, rate: number } | null = null
-let sharedSymbolCache: { fetchedAt: number, items: SymbolInfo[] } | null = null
-let pendingSymbolSearch: Promise<SymbolInfo[]> | null = null
 let loadPriority = 10
 
 function shareInflight<T> (key: string, task: () => Promise<T>): Promise<T> {
@@ -99,35 +100,7 @@ export function getCachedFundingHistory (symbol: Pick<SymbolInfo, 'exchange' | '
   return fundingCache.get(toMarketKey(symbol))?.data ?? []
 }
 
-export const DEFAULT_CRYPTO_SYMBOLS: SymbolInfo[] = [
-  { ticker: 'BTCUSDT', shortName: 'BTCUSDT.P', name: '비트코인 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 1, volumePrecision: 3, mintick: 0.1, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'ETHUSDT', shortName: 'ETHUSDT.P', name: '이더리움 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 2, volumePrecision: 3, mintick: 0.01, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'SOLUSDT', shortName: 'SOLUSDT.P', name: '솔라나 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 3, volumePrecision: 0, mintick: 0.001, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'XRPUSDT', shortName: 'XRPUSDT.P', name: '리플 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 4, volumePrecision: 1, mintick: 0.0001, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'BNBUSDT', shortName: 'BNBUSDT.P', name: 'BNB 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 2, volumePrecision: 2, mintick: 0.01, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'DOGEUSDT', shortName: 'DOGEUSDT.P', name: '도지코인 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 5, volumePrecision: 0, mintick: 0.00001, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'SUIUSDT', shortName: 'SUIUSDT.P', name: '수이 무기한 선물 (Binance)', exchange: 'BINANCE_PERP', market: 'crypto', pricePrecision: 4, volumePrecision: 1, mintick: 0.0001, priceCurrency: 'USDT', type: 'futures' },
-  // 합성 지표 차트 (더따리식 김프·갭·비율)
-  { ticker: 'KIMP:BTC', shortName: '김프 BTC (%)', name: '업비트 vs 바이낸스 BTC 김치프리미엄', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 2, volumePrecision: 0, mintick: 0.01, priceCurrency: '%', type: 'synthetic' },
-  { ticker: 'KIMP:ETH', shortName: '김프 ETH (%)', name: '업비트 vs 바이낸스 ETH 김치프리미엄', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 2, volumePrecision: 0, mintick: 0.01, priceCurrency: '%', type: 'synthetic' },
-  { ticker: 'KIMP:XRP', shortName: '김프 XRP (%)', name: '업비트 vs 바이낸스 XRP 김치프리미엄', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 2, volumePrecision: 0, mintick: 0.01, priceCurrency: '%', type: 'synthetic' },
-  { ticker: 'KIMP:SOL', shortName: '김프 SOL (%)', name: '업비트 vs 바이낸스 SOL 김치프리미엄', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 2, volumePrecision: 0, mintick: 0.01, priceCurrency: '%', type: 'synthetic' },
-  { ticker: 'GAP:BTC_BYBIT_BINANCE', shortName: 'GAP BTC (bps)', name: '바이비트 vs 바이낸스 BTC 선물 갭 (bps)', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 2, volumePrecision: 0, mintick: 0.01, priceCurrency: 'bps', type: 'synthetic' },
-  { ticker: 'RATIO:ETHBTC', shortName: 'ETH/BTC 비율', name: '이더리움/비트코인 선물 상대강도 비율', exchange: 'SYNTHETIC', market: 'synthetic', pricePrecision: 5, volumePrecision: 0, mintick: 0.00001, priceCurrency: 'RATIO', type: 'synthetic' },
-  // 멀티 거래소
-  { ticker: 'BTCUSDT', shortName: 'BTCUSDT (Bybit)', name: '비트코인 무기한 선물 (Bybit)', exchange: 'BYBIT_PERP', market: 'crypto', pricePrecision: 1, volumePrecision: 3, mintick: 0.1, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'ETHUSDT', shortName: 'ETHUSDT (Bybit)', name: '이더리움 무기한 선물 (Bybit)', exchange: 'BYBIT_PERP', market: 'crypto', pricePrecision: 2, volumePrecision: 2, mintick: 0.01, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'SOLUSDT', shortName: 'SOLUSDT (Bybit)', name: '솔라나 무기한 선물 (Bybit)', exchange: 'BYBIT_PERP', market: 'crypto', pricePrecision: 3, volumePrecision: 1, mintick: 0.001, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'BTC-USDT-SWAP', shortName: 'BTC-SWAP (OKX)', name: '비트코인 무기한 스왑 (OKX)', exchange: 'OKX_PERP', market: 'crypto', pricePrecision: 1, volumePrecision: 2, mintick: 0.1, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'ETH-USDT-SWAP', shortName: 'ETH-SWAP (OKX)', name: '이더리움 무기한 스왑 (OKX)', exchange: 'OKX_PERP', market: 'crypto', pricePrecision: 2, volumePrecision: 2, mintick: 0.01, priceCurrency: 'USDT', type: 'futures' },
-  { ticker: 'KRW-BTC', shortName: 'KRW-BTC (Upbit)', name: '비트코인 원화 (업비트)', exchange: 'UPBIT_KRW', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 1000, priceCurrency: 'KRW', type: 'spot' },
-  { ticker: 'KRW-ETH', shortName: 'KRW-ETH (Upbit)', name: '이더리움 원화 (업비트)', exchange: 'UPBIT_KRW', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 1000, priceCurrency: 'KRW', type: 'spot' },
-  { ticker: 'KRW-XRP', shortName: 'KRW-XRP (Upbit)', name: '리플 원화 (업비트)', exchange: 'UPBIT_KRW', market: 'crypto', pricePrecision: 1, volumePrecision: 2, mintick: 1, priceCurrency: 'KRW', type: 'spot' },
-  { ticker: 'KRW-SOL', shortName: 'KRW-SOL (Upbit)', name: '솔라나 원화 (업비트)', exchange: 'UPBIT_KRW', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 50, priceCurrency: 'KRW', type: 'spot' },
-  // 현물
-  { ticker: 'BTCUSDT', shortName: 'BTCUSDT (현물)', name: '비트코인 현물 (Binance)', exchange: 'BINANCE_SPOT', market: 'crypto', pricePrecision: 2, volumePrecision: 5, mintick: 0.01, priceCurrency: 'USDT', type: 'spot' },
-  { ticker: 'ETHUSDT', shortName: 'ETHUSDT (현물)', name: '이더리움 현물 (Binance)', exchange: 'BINANCE_SPOT', market: 'crypto', pricePrecision: 2, volumePrecision: 4, mintick: 0.01, priceCurrency: 'USDT', type: 'spot' }
-]
+export { DEFAULT_CRYPTO_SYMBOLS }
 
 export function toBinanceInterval (period: Period): string {
   const m = period.multiplier
@@ -253,15 +226,6 @@ export function buildGapCandles (
     })
   }
   return sortAndDedupeBars(out)
-}
-
-function precisionFromStep (stepStr?: string): { precision: number, step: number } {
-  if (!stepStr) return { precision: 2, step: 0.01 }
-  const clean = stepStr.replace(/0+$/, '')
-  const dot = clean.indexOf('.')
-  const precision = dot === -1 ? 0 : clean.length - dot - 1
-  const step = parseFloat(stepStr) || Math.pow(10, -precision)
-  return { precision, step }
 }
 
 function parseBinanceKlineRows (rows: unknown[]): ExtendedKLineData[] {
@@ -648,117 +612,9 @@ function connectKlineStream (
 export default class MultiExchangeDatafeed implements Datafeed {
   private _dispose: (() => void) | null = null
 
-  private async _fetchExchangeSymbols (): Promise<SymbolInfo[]> {
-    const now = Date.now()
-    if (sharedSymbolCache && now - sharedSymbolCache.fetchedAt < 10 * 60 * 1000) {
-      return sharedSymbolCache.items
-    }
-    if (pendingSymbolSearch) return pendingSymbolSearch
-
-    pendingSymbolSearch = (async () => {
-      try {
-        const [perpInfoRes, perpTickRes, spotInfoRes, spotTickRes] = await Promise.allSettled([
-          fetch(`${BINANCE_PERP_REST}/exchangeInfo`).then(r => r.json()),
-          fetch(`${BINANCE_PERP_REST}/ticker/24hr`).then(r => r.json()),
-          fetch(`${BINANCE_SPOT_REST}/exchangeInfo`).then(r => r.json()),
-          fetch(`${BINANCE_SPOT_REST}/ticker/24hr`).then(r => r.json())
-        ])
-
-        const perpVolumes = new Map<string, number>()
-        if (perpTickRes.status === 'fulfilled' && Array.isArray(perpTickRes.value)) {
-          for (const t of perpTickRes.value) perpVolumes.set(t.symbol, parseFloat(t.quoteVolume) || 0)
-        }
-        const spotVolumes = new Map<string, number>()
-        if (spotTickRes.status === 'fulfilled' && Array.isArray(spotTickRes.value)) {
-          for (const t of spotTickRes.value) spotVolumes.set(t.symbol, parseFloat(t.quoteVolume) || 0)
-        }
-
-        const binanceList: Array<{ symbol: SymbolInfo, quoteVol: number }> = []
-
-        if (perpInfoRes.status === 'fulfilled' && Array.isArray(perpInfoRes.value?.symbols)) {
-          for (const s of perpInfoRes.value.symbols) {
-            if (s.status !== 'TRADING' || s.quoteAsset !== 'USDT' || s.contractType !== 'PERPETUAL') continue
-            const pf = s.filters?.find((f: any) => f.filterType === 'PRICE_FILTER')
-            const lf = s.filters?.find((f: any) => f.filterType === 'LOT_SIZE')
-            const pMeta = precisionFromStep(pf?.tickSize)
-            const vMeta = precisionFromStep(lf?.stepSize)
-            binanceList.push({
-              quoteVol: perpVolumes.get(s.symbol) ?? 0,
-              symbol: {
-                ticker: s.symbol,
-                shortName: `${s.symbol}.P`,
-                name: `${s.baseAsset}/USDT 무기한 선물 (Binance)`,
-                exchange: 'BINANCE_PERP',
-                market: 'crypto',
-                pricePrecision: pMeta.precision,
-                volumePrecision: vMeta.precision,
-                mintick: pMeta.step,
-                priceCurrency: 'USDT',
-                type: 'futures'
-              }
-            })
-          }
-        }
-
-        if (spotInfoRes.status === 'fulfilled' && Array.isArray(spotInfoRes.value?.symbols)) {
-          for (const s of spotInfoRes.value.symbols) {
-            if (s.status !== 'TRADING' || s.quoteAsset !== 'USDT') continue
-            const pf = s.filters?.find((f: any) => f.filterType === 'PRICE_FILTER')
-            const lf = s.filters?.find((f: any) => f.filterType === 'LOT_SIZE')
-            const pMeta = precisionFromStep(pf?.tickSize)
-            const vMeta = precisionFromStep(lf?.stepSize)
-            binanceList.push({
-              quoteVol: spotVolumes.get(s.symbol) ?? 0,
-              symbol: {
-                ticker: s.symbol,
-                shortName: s.symbol,
-                name: `${s.baseAsset}/USDT 현물 (Binance)`,
-                exchange: 'BINANCE_SPOT',
-                market: 'crypto',
-                pricePrecision: pMeta.precision,
-                volumePrecision: vMeta.precision,
-                mintick: pMeta.step,
-                priceCurrency: 'USDT',
-                type: 'spot'
-              }
-            })
-          }
-        }
-
-        binanceList.sort((a, b) => b.quoteVol - a.quoteVol)
-        const curatedNonBinance = DEFAULT_CRYPTO_SYMBOLS.filter(
-          s => s.exchange !== 'BINANCE_PERP' && s.exchange !== 'BINANCE_SPOT'
-        )
-        const items = [...binanceList.map(x => x.symbol), ...curatedNonBinance]
-        if (items.length === 0) return DEFAULT_CRYPTO_SYMBOLS
-        sharedSymbolCache = { fetchedAt: Date.now(), items }
-        return items
-      } catch {
-        return DEFAULT_CRYPTO_SYMBOLS
-      } finally {
-        pendingSymbolSearch = null
-      }
-    })()
-
-    return pendingSymbolSearch
-  }
-
-  async searchSymbols (search?: string): Promise<SymbolInfo[]> {
-    const all = await this._fetchExchangeSymbols()
-    const q = (search ?? '').trim().toUpperCase()
-    if (!q) {
-      const topBinance = all.filter(s => s.exchange === 'BINANCE_PERP').slice(0, 25)
-      const others = all.filter(s => s.exchange !== 'BINANCE_PERP' && s.exchange !== 'BINANCE_SPOT')
-      return [...topBinance, ...others].slice(0, 60)
-    }
-    return all
-      .filter(s =>
-        s.ticker.toUpperCase().includes(q) ||
-        (s.shortName ?? '').toUpperCase().includes(q) ||
-        (s.name ?? '').toUpperCase().includes(q) ||
-        (s.exchange ?? '').toUpperCase().includes(q)
-      )
-      .slice(0, 60)
+  async searchSymbols (search?: string, options: SymbolSearchOptions = {}): Promise<SymbolInfo[]> {
+    const all = await getCatalogSymbols()
+    return rankSymbols(search ?? '', all, { category: options.category as SearchCategory | undefined }).slice(0, 60)
   }
 
   private async _fetchBinanceKlines (

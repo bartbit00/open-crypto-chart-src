@@ -12,18 +12,30 @@
  * limitations under the License.
  */
 
-import { Component, createEffect, createSignal, createResource, Show } from 'solid-js'
+import { Component, For, createEffect, createSignal, createResource, Show } from 'solid-js'
 
 import { Modal, List, Input } from '../../component'
 
 import i18n from '../../i18n'
 
-import { SymbolInfo, Datafeed } from '../../types'
+import { SymbolInfo, Datafeed, FavoriteControls } from '../../types'
+import { exchangeOf, MarketExchange, toMarketKey } from '../../datafeed/marketKey'
+import { isTradfi, matchesCategory, SearchCategory, SEARCH_CATEGORIES } from '../../search/symbolSearch'
+
+const BADGES: Record<MarketExchange, string> = {
+  BINANCE_PERP: 'Binance',
+  BINANCE_SPOT: 'Binance 현물',
+  BYBIT_PERP: 'Bybit',
+  OKX_PERP: 'OKX',
+  UPBIT_KRW: 'Upbit',
+  SYNTHETIC: '합성'
+}
 
 export interface SymbolSearchModalProps {
   locale: string
   datafeed: Datafeed
   initialQuery?: string
+  favorites?: FavoriteControls
   onSymbolSelected: (symbol: SymbolInfo) => void
   onClose: () => void
 }
@@ -32,7 +44,16 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
   const [value, setValue] = createSignal(props.initialQuery ?? '')
   const [activeIndex, setActiveIndex] = createSignal(0)
 
-  const [symbolList] = createResource(value, props.datafeed.searchSymbols.bind(props.datafeed))
+  const [category, setCategory] = createSignal<SearchCategory>('all')
+
+  const [symbolList] = createResource(
+    () => ({ query: value(), category: category() }),
+    async source => {
+      const items = await props.datafeed.searchSymbols(source.query, { category: source.category })
+      // 분류를 모르는 외부 datafeed를 위해 한 번 더 거른다
+      return items.filter(s => matchesCategory(s, source.category))
+    }
+  )
 
   createEffect(() => {
     void symbolList()
@@ -63,6 +84,7 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
         }
         value={value()}
         onKeyDown={e => {
+          if (e.isComposing) return
           const items = symbolList() ?? []
           if (e.key === 'ArrowDown') {
             e.preventDefault()
@@ -82,6 +104,15 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
           const va = `${v}`
           setValue(va)
         }}/>
+      <div class="klinecharts-pro-symbol-search-modal-chips">
+        <For each={SEARCH_CATEGORIES}>
+          {chip => (
+            <button type="button" class={category() === chip.id ? 'active' : ''} onClick={() => setCategory(chip.id)}>
+              {chip.label}
+            </button>
+          )}
+        </For>
+      </div>
       <List
         class="klinecharts-pro-symbol-search-modal-list"
         loading={symbolList.loading}
@@ -89,6 +120,7 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
         renderItem={(symbol: SymbolInfo) => {
           const isActive = () => (symbolList() ?? [])[activeIndex()]?.ticker === symbol.ticker &&
             (symbolList() ?? [])[activeIndex()]?.exchange === symbol.exchange
+          const starred = () => props.favorites?.isFavorite(symbol) === true
           return (
             <li
               class={isActive() ? 'active' : ''}
@@ -97,12 +129,29 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
                 props.onClose()
               }}>
               <div>
+                <Show when={props.favorites}>
+                  <button
+                    type="button"
+                    class={`star ${starred() ? 'on' : ''}`}
+                    title={starred() ? '관심종목에서 빼기' : '관심종목에 담기'}
+                    data-key={toMarketKey(symbol)}
+                    onClick={e => {
+                      e.stopPropagation()
+                      props.favorites!.toggle(symbol)
+                    }}
+                  >★</button>
+                </Show>
                 <Show when={symbol.logo}>
                   <img alt="symbol" src={symbol.logo}/>
                 </Show>
                 <span title={symbol.name ?? ''}>{symbol.shortName ?? symbol.ticker}{`${symbol.name ? `(${symbol.name})` : ''}`}</span>
               </div>
-              {symbol.exchange ?? ''}
+              <div class="badges">
+                <Show when={isTradfi(symbol) && symbol.type === 'futures'}>
+                  <em class="tradfi">무기한 가격</em>
+                </Show>
+                <em>{BADGES[exchangeOf(symbol)]}</em>
+              </div>
             </li>
           )
         }}>

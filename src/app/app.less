@@ -277,6 +277,108 @@ html, body {
   }
 }
 
+.oc-watchlist {
+  .wl-tools {
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px 0;
+
+    select, input, button {
+      background: transparent;
+      color: inherit;
+      border: 1px solid #2b303d;
+      border-radius: 4px;
+      font-size: 11px;
+      padding: 3px 6px;
+    }
+
+    select, input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.4; cursor: default; }
+    option { color: #0f172a; }
+
+    &:last-of-type { padding-bottom: 6px; }
+  }
+
+  .wl-results {
+    max-height: 220px;
+    overflow-y: auto;
+    margin: 4px 8px 0;
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+
+    button {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      padding: 5px 6px;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-size: 11px;
+      cursor: pointer;
+
+      &:hover:enabled { background: rgba(22, 119, 255, 0.12); }
+      &:disabled { opacity: 0.5; cursor: default; }
+    }
+  }
+
+  .wl-empty {
+    padding: 20px 10px;
+    text-align: center;
+    color: #8b949e;
+  }
+
+  .wl-row .wl-right { margin-left: auto; }
+
+  .wl-move {
+    display: flex;
+    flex-direction: column;
+    margin-left: 6px;
+
+    button {
+      border: none;
+      background: transparent;
+      color: #8b949e;
+      font-size: 8px;
+      line-height: 1.3;
+      padding: 0 2px;
+      cursor: pointer;
+
+      &:disabled { opacity: 0.25; cursor: default; }
+    }
+  }
+}
+
+.oc-review-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #262934;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow-x: auto;
+
+  .rv-symbol { font-weight: 700; margin-right: auto; }
+
+  button {
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+
+    &:disabled { opacity: 0.4; cursor: default; }
+  }
+}
+
 .oc-watermark {
   font-size: 18px;
   font-weight: 700;
