@@ -650,3 +650,281 @@ html, body {
     button { font-size: 10px; padding: 1px 5px; }
   }
 }
+
+.oc-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+// 크기를 유지한 채 가려야 차트가 0px로 다시 그려지지 않는다
+.oc-workspace.behind {
+  visibility: hidden;
+}
+
+.oc-screener {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: #111318;
+  font-size: 12px;
+  --sc-line: #262934;
+  --sc-panel: #16181f;
+
+  .pos { color: var(--oc-up, #10b981); }
+  .neg { color: var(--oc-down, #ef4444); }
+  .muted { opacity: 0.65; font-size: 11px; }
+
+  button, input, select {
+    font: inherit;
+    color: inherit;
+  }
+
+  input, select {
+    background: transparent;
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+    padding: 3px 6px;
+    min-width: 0;
+  }
+
+  select option { color: #0f172a; }
+
+  .sc-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--sc-line);
+  }
+
+  .sc-spacer { flex: 1; }
+  .sc-search { width: 230px; }
+
+  .sc-chip, .sc-group button {
+    border: 1px solid #2b303d;
+    border-radius: 4px;
+    background: transparent;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+
+    &.active {
+      border-color: #1677ff;
+      color: #3b91ff;
+      background: rgba(22, 119, 255, 0.14);
+    }
+
+    &:disabled { opacity: 0.4; cursor: default; }
+  }
+
+  .sc-group {
+    display: flex;
+
+    button {
+      border-radius: 0;
+      margin-left: -1px;
+
+      &:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+      &:last-child { border-radius: 0 4px 4px 0; }
+    }
+  }
+
+  .sc-filters {
+    background: var(--sc-panel);
+    gap: 14px;
+
+    fieldset {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+
+    legend { padding: 0; font-size: 10.5px; opacity: 0.7; }
+    input[type="number"] { width: 72px; }
+    > .sc-chip { align-self: flex-end; }
+  }
+
+  .sc-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    align-self: flex-end;
+  }
+
+  .sc-status { gap: 10px; }
+  .sc-error { color: #f59e0b; }
+  .sc-body { flex: 1; min-height: 0; overflow: auto; }
+  .sc-empty { padding: 40px; text-align: center; opacity: 0.7; }
+  .sc-pager { justify-content: center; border-top: 1px solid var(--sc-line); border-bottom: 0; }
+
+  .star-btn {
+    border: 0;
+    background: transparent;
+    padding: 0 3px;
+    cursor: pointer;
+    opacity: 0.3;
+
+    &.on { opacity: 1; color: #f59e0b; }
+  }
+
+  .sc-ko { opacity: 0.7; margin-left: 6px; }
+  .sc-badge { opacity: 0.55; margin-left: 8px; font-size: 10.5px; }
+
+  .sc-table {
+    width: 100%;
+    min-width: 820px;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+
+    th, td {
+      padding: 4px 10px;
+      text-align: right;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--sc-line);
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--sc-panel);
+      font-weight: 600;
+
+      button { border: 0; background: transparent; padding: 0; cursor: pointer; }
+    }
+
+    .sc-star-col { width: 24px; padding-right: 0; text-align: center; }
+    .sc-name-col { text-align: left; }
+
+    tbody tr {
+      cursor: pointer;
+
+      &:hover, &:focus-visible { background: rgba(22, 119, 255, 0.1); }
+    }
+  }
+
+  .sc-gauge {
+    display: inline-block;
+    position: relative;
+    width: 64px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(138, 143, 152, 0.35);
+    vertical-align: middle;
+
+    i {
+      position: absolute;
+      top: -3px;
+      width: 3px;
+      height: 10px;
+      margin-left: -1.5px;
+      border-radius: 1px;
+      background: #3b91ff;
+    }
+  }
+
+  .sc-gauge-num { display: inline-block; width: 38px; }
+
+  .sc-grid {
+    display: grid;
+    gap: 6px;
+    padding: 6px;
+    min-height: 100%;
+    box-sizing: border-box;
+    grid-auto-rows: minmax(190px, calc((100% - (var(--sc-rows) - 1) * 6px) / var(--sc-rows)));
+    height: 100%;
+  }
+
+  .sc-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--sc-line);
+    border-radius: 6px;
+    background: var(--sc-panel);
+    cursor: pointer;
+
+    &:hover, &:focus-visible { border-color: rgba(22, 119, 255, 0.65); }
+  }
+
+  .sc-card-head, .sc-card-stats {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+
+    .sc-ko, .sc-badge { margin-left: 0; }
+    .sc-ko { overflow: hidden; text-overflow: ellipsis; }
+    .sc-badge { margin-left: auto; }
+  }
+
+  .sc-card-stats { font-variant-numeric: tabular-nums; }
+
+  .sc-card-empty, .sc-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    margin-top: 4px;
+  }
+
+  .sc-card-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.6;
+  }
+
+  .sc-canvas-wrap {
+    position: relative;
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  .sc-tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px;
+    border: 1px solid var(--sc-line);
+    border-radius: 4px;
+    background: var(--sc-panel);
+    font-size: 10.5px;
+    pointer-events: none;
+
+    &.right { left: auto; right: 0; }
+  }
+}
+
+.oc-terminal-root[data-theme="light"] .oc-screener {
+  background: #f6f8fa;
+  --sc-line: #e2e8f0;
+  --sc-panel: #ffffff;
+
+  input, select, .sc-chip, .sc-group button { border-color: #cbd5e1; }
+  .sc-chip.active, .sc-group button.active { border-color: #1677ff; color: #0b5ed7; }
+}
+
+// 화면 전환 버튼이 늘어난 만큼, 좁은 화면에서는 로고를 접어 우측 버튼이 밀려나지 않게 한다
+@media (max-width: 1420px) {
+  .oc-global-header {
+    .oc-brand { display: none; }
+    .oc-header-ticker { gap: 8px; }
+  }
+}

@@ -15,14 +15,18 @@ import { getMarketCapability } from '../datafeed/marketCapabilities'
 import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
 import { catalogKeyMap, getCatalogSymbols, subscribeCatalog } from '../datafeed/symbolCatalog'
 import { COLOR_PRESETS } from '../plugins/colorPresets'
+import { extractShareTokenFromHash } from '../plugins/shareChartHelpers'
+import { DEFAULT_QUERY } from '../screener/filter'
+import type { ScreenerRow } from '../screener/types'
+import { isScreenerHash, parseScreenerQuery, serializeScreenerQuery } from '../screener/urlCodec'
 import { createBackup, parseBackup, restoreBackup } from '../storage/backup'
 import AlertPanel from './components/AlertPanel'
 import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
 import LayoutMenu from './components/LayoutMenu'
 import ReviewBar from './components/ReviewBar'
 import WatchlistPanel, { EXCHANGE_LABELS } from './components/WatchlistPanel'
-import { createReviewQueue, neighborSymbol, ReviewQueue, reviewSymbol, stepReview } from './stores/reviewQueue'
-import { hasSymbol, hydrateSymbols, loadWatchlists, saveWatchlists, toggleSymbol, WatchlistState } from './stores/watchlistStore'
+import { createReviewQueue, neighborSymbol, ReviewQueue, reviewSymbol, reviewWindow, stepReview } from './stores/reviewQueue'
+import { activeGroup, hasSymbol, hydrateSymbols, loadWatchlists, saveWatchlists, toggleSymbol, WatchlistState } from './stores/watchlistStore'
 import {
   addLayoutPreset,
   applyLayoutPreset,
@@ -48,6 +52,7 @@ import {
   WorkspaceV2
 } from './stores/workspaceStore'
 import { createCrosshairBus } from './sync/crosshairBus'
+import ScreenerView, { createScreenerSession } from './views/ScreenerView'
 import { getNormalizedKey } from '../plugins/shortcutHelpers'
 
 const STORAGE_KEY = 'open-crypto-chart-terminal'
@@ -72,6 +77,12 @@ const TerminalApp: Component = () => {
   const [catalog, setCatalog] = createSignal<SymbolInfo[]>(DEFAULT_CRYPTO_SYMBOLS)
   const [review, setReview] = createSignal<ReviewQueue | null>(null)
   let visibleSymbols: SymbolInfo[] = []
+
+  // #share= 링크는 스크리너 해시가 아니므로 차트가 먼저 열린다
+  const initialQuery = parseScreenerQuery(window.location.hash)
+  const screener = createScreenerSession(initialQuery ?? DEFAULT_QUERY)
+  const [view, setView] = createSignal<'chart' | 'screener'>(initialQuery ? 'screener' : 'chart')
+  let workspaceEl: HTMLDivElement | undefined
 
   alertStore.migrateV1(TERMINAL_ALERT_PREFIX)
   const [alerts, setAlerts] = createSignal(alertStore.list())
@@ -120,6 +131,28 @@ const TerminalApp: Component = () => {
     isFavorite: s => hasSymbol(watchlists(), s),
     toggle: s => updateWatchlists(toggleSymbol(watchlists(), s))
   }
+
+  const favoriteKeys = createMemo(() => new Set<string>(activeGroup(watchlists()).items.map(i => i.key)))
+
+  const openChart = () => {
+    setView('chart')
+    if (isScreenerHash(window.location.hash)) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }
+
+  const openScreener = () => setView('screener')
+
+  createEffect(() => {
+    const screen = view() === 'screener'
+    // 작업판은 띄워 둔 채 가린다. inert인 동안 차트는 키 입력·포커스를 받지 않는다
+    workspaceEl?.toggleAttribute('inert', screen)
+    if (!screen) return
+    const hash = serializeScreenerQuery(screener.query())
+    if (window.location.hash !== hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + hash)
+    }
+  })
 
   const pushSymbols = (indices: number[]) => {
     for (const idx of indices) {
@@ -224,6 +257,26 @@ const TerminalApp: Component = () => {
     selectWatchSymbol(reviewSymbol(queue))
   }
 
+  const openFromScreener = (rows: ScreenerRow[], index: number, label: string) => {
+    const { start, end } = reviewWindow(rows.length, index)
+    const queue = createReviewQueue(
+      'screener',
+      `스크리너: ${label}${start > 0 ? ` (${start + 1}–${end}위)` : ''}`,
+      rows.slice(start, end).map(r => r.symbol),
+      review()?.returnTo ?? activeSymbol(),
+      index - start
+    )
+    if (!queue) return
+    setReview(queue)
+    openChart()
+    selectWatchSymbol(reviewSymbol(queue))
+  }
+
+  const backToScreener = () => {
+    screener.resume = true
+    openScreener()
+  }
+
   const closeReview = () => {
     setReview(null)
   }
@@ -282,7 +335,22 @@ const TerminalApp: Component = () => {
     const offUsdt = upbitLive.subscribeTicker('KRW-USDT', t => setKimpPrices(prev => ({ ...prev, usdt: t.price })))
     const offBtc = upbitLive.subscribeTicker('KRW-BTC', t => setKimpPrices(prev => ({ ...prev, btcKrw: t.price })))
 
+    const handleHashChange = () => {
+      const query = parseScreenerQuery(window.location.hash)
+      if (query) {
+        batch(() => {
+          screener.setQuery(query)
+          screener.setPage(0)
+          screener.scrollTop = 0
+          openScreener()
+        })
+      } else if (extractShareTokenFromHash(window.location.hash)) {
+        setView('chart')
+      }
+    }
+
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (view() === 'screener') return
       const targetEl = e.target as HTMLElement | null
       const tag = targetEl?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || targetEl?.isContentEditable) return
@@ -318,6 +386,7 @@ const TerminalApp: Component = () => {
     }
 
     window.addEventListener('keydown', handleGlobalShortcuts)
+    window.addEventListener('hashchange', handleHashChange)
     window.addEventListener('pagehide', workspaceSaver.flush)
     onCleanup(() => {
       window.removeEventListener('pagehide', workspaceSaver.flush)
@@ -330,6 +399,7 @@ const TerminalApp: Component = () => {
       offUsdt()
       offBtc()
       window.removeEventListener('keydown', handleGlobalShortcuts)
+      window.removeEventListener('hashchange', handleHashChange)
     })
   })
 
@@ -444,6 +514,10 @@ const TerminalApp: Component = () => {
       <header class="oc-global-header">
         <div class="oc-header-left">
           <span class="oc-brand">OPEN CRYPTO</span>
+          <div class="oc-layout-group" role="group" aria-label="화면 전환">
+            <button type="button" classList={{ active: view() === 'chart' }} onClick={openChart}>차트 작업판</button>
+            <button type="button" classList={{ active: view() === 'screener' }} onClick={openScreener}>스크리너</button>
+          </div>
           <LayoutMenu
             layout={layout()}
             sync={ws().sync}
@@ -525,75 +599,89 @@ const TerminalApp: Component = () => {
         </div>
       </header>
 
-      <Show when={review()}>
+      <Show when={view() === 'chart' && review()}>
         <ReviewBar
           queue={review()!}
           onPrev={() => handleReviewKey('prev')}
           onNext={() => handleReviewKey('next')}
           onReturn={returnFromReview}
           onClose={closeReview}
+          onScreener={backToScreener}
         />
       </Show>
 
-      <div class="oc-workspace">
-        <ChartGrid
-          layout={layout()}
-          paneKeys={paneKeys()}
-          activePane={activePaneIdx()}
-          maximizedPane={maximizedPane()}
-          initialPane={idx => ws().panes[idx]}
-          theme={theme()}
-          timezone={timezone()}
-          colorPreset={colorPreset()}
-          drawingBar={drawingBar()}
-          storageKey={STORAGE_KEY}
-          bus={crosshairBus}
-          favorites={favorites}
-          onReviewKey={handleReviewKey}
-          onFocus={idx => setWs(w => focusPane(w, idx))}
-          onToggleMaximize={idx => setWs(w => toggleMaximize(w, idx))}
-          onPaneChange={handlePaneChange}
-          onDrawingBarToggle={visible => updateUi({ drawingBar: visible })}
-          onInstance={(idx, chart, mounted) => {
-            if (mounted) paneInstances[idx] = chart
-            else if (paneInstances[idx] === chart) paneInstances[idx] = null
-            if (mounted && idx === 0) {
-              ;(window as any).__OPEN_CRYPTO_CHART__ = chart
-            }
-          }}
-        />
-
-        <div class="oc-sidebar" classList={{ closed: !watchlistOpen() }}>
-          <div class="oc-side-tabs">
-            <button type="button" class={sidebarTab() === 'watch' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'watch' })}>
-              ★ 관심종목
-            </button>
-            <button type="button" class={sidebarTab() === 'alerts' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'alerts' })}>
-              🔔 알람 ({activeAlertCount()})
-            </button>
-          </div>
-          <WatchlistPanel
-            open={watchlistOpen() && sidebarTab() === 'watch'}
-            state={watchlists()}
-            catalog={catalog()}
-            activeSymbol={activeSymbol()}
-            onChange={updateWatchlists}
-            onSelect={selectWatchSymbol}
-            onStartReview={startReview}
-            onVisibleChange={symbols => { visibleSymbols = symbols }}
+      <div class="oc-main">
+        <div ref={workspaceEl} class="oc-workspace" classList={{ behind: view() === 'screener' }}>
+          <ChartGrid
+            layout={layout()}
+            paneKeys={paneKeys()}
+            activePane={activePaneIdx()}
+            maximizedPane={maximizedPane()}
+            initialPane={idx => ws().panes[idx]}
+            theme={theme()}
+            timezone={timezone()}
+            colorPreset={colorPreset()}
+            drawingBar={drawingBar()}
+            storageKey={STORAGE_KEY}
+            bus={crosshairBus}
+            favorites={favorites}
+            onReviewKey={handleReviewKey}
+            onFocus={idx => setWs(w => focusPane(w, idx))}
+            onToggleMaximize={idx => setWs(w => toggleMaximize(w, idx))}
+            onPaneChange={handlePaneChange}
+            onDrawingBarToggle={visible => updateUi({ drawingBar: visible })}
+            onInstance={(idx, chart, mounted) => {
+              if (mounted) paneInstances[idx] = chart
+              else if (paneInstances[idx] === chart) paneInstances[idx] = null
+              if (mounted && idx === 0) {
+                ;(window as any).__OPEN_CRYPTO_CHART__ = chart
+              }
+            }}
           />
-          <Show when={watchlistOpen() && sidebarTab() === 'alerts'}>
-            <AlertPanel
-              alerts={alerts()}
-              fires={alertFires()}
-              soundOn={soundOn()}
-              activeSymbol={activeSymbol()}
-              currentPrice={activeQuote()?.price}
+
+          <div class="oc-sidebar" classList={{ closed: !watchlistOpen() }}>
+            <div class="oc-side-tabs">
+              <button type="button" class={sidebarTab() === 'watch' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'watch' })}>
+                ★ 관심종목
+              </button>
+              <button type="button" class={sidebarTab() === 'alerts' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'alerts' })}>
+                🔔 알람 ({activeAlertCount()})
+              </button>
+            </div>
+            <WatchlistPanel
+              open={watchlistOpen() && sidebarTab() === 'watch'}
+              state={watchlists()}
               catalog={catalog()}
+              activeSymbol={activeSymbol()}
+              onChange={updateWatchlists}
               onSelect={selectWatchSymbol}
+              onStartReview={startReview}
+              onVisibleChange={symbols => { visibleSymbols = symbols }}
             />
-          </Show>
+            <Show when={watchlistOpen() && sidebarTab() === 'alerts'}>
+              <AlertPanel
+                alerts={alerts()}
+                fires={alertFires()}
+                soundOn={soundOn()}
+                activeSymbol={activeSymbol()}
+                currentPrice={activeQuote()?.price}
+                catalog={catalog()}
+                onSelect={selectWatchSymbol}
+              />
+            </Show>
+          </div>
         </div>
+        <Show when={view() === 'screener'}>
+          <ScreenerView
+            session={screener}
+            favorites={favorites}
+            favoriteKeys={favoriteKeys()}
+            theme={theme()}
+            timezone={timezone()}
+            colorPreset={colorPreset()}
+            onOpen={openFromScreener}
+          />
+        </Show>
       </div>
     </div>
   )

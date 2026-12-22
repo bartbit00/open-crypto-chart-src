@@ -390,6 +390,12 @@ export async function getCatalogSymbols (): Promise<SymbolInfo[]> {
   return current.length > 0 ? current : DEFAULT_CRYPTO_SYMBOLS
 }
 
+/** 받아 둔 목록이 한 번도 없으면 첫 조회가 끝날 때까지 기다린다 */
+export async function getLoadedCatalog (): Promise<SymbolInfo[]> {
+  const symbols = await getCatalogSymbols()
+  return expiresAt === 0 && pending ? pending : symbols
+}
+
 export function subscribeCatalog (listener: (symbols: SymbolInfo[]) => void): () => void {
   listeners.add(listener)
   if (current.length > 0) listener(current)

@@ -1,4 +1,4 @@
-import { Component } from 'solid-js'
+import { Component, Show } from 'solid-js'
 import { ReviewQueue, reviewSymbol } from '../stores/reviewQueue'
 
 export interface ReviewBarProps {
@@ -7,10 +7,14 @@ export interface ReviewBarProps {
   onNext: () => void
   onReturn: () => void
   onClose: () => void
+  onScreener: () => void
 }
 
 const ReviewBar: Component<ReviewBarProps> = props => (
   <div class="oc-review-bar">
+    <Show when={props.queue.source === 'screener'}>
+      <button type="button" onClick={props.onScreener}>↩ 스크리너로</button>
+    </Show>
     <span class="rv-title">{props.queue.label} <b>{props.queue.index + 1}/{props.queue.items.length}</b></span>
     <span class="rv-symbol">{reviewSymbol(props.queue).shortName ?? reviewSymbol(props.queue).ticker}</span>
     <button type="button" disabled={props.queue.index === 0} onClick={props.onPrev}>◀ 이전 ( [ )</button>

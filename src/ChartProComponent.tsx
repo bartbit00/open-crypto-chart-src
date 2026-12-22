@@ -1129,6 +1129,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     // 멀티차트 환경에서는 활성 차트 패널만 키보드 단축키 처리
     const paneEl = (widgetRef as HTMLElement | undefined)?.closest('.oc-pane')
     if (paneEl && !paneEl.classList.contains('active')) return
+    // 다른 화면(스크리너)에 가려 비활성인 동안에는 키를 받지 않는다
+    if (paneEl?.closest('[inert]')) return
 
     const normKey = getNormalizedKey(e.code, e.key)
 
