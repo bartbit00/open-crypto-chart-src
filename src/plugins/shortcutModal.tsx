@@ -46,7 +46,7 @@ export const ShortcutHelpModal: Component<ShortcutHelpModalProps> = props => {
             <span class="title">⌨ 키보드 단축키</span>
             <span class="subtitle">한/영 상태·macOS Option(Alt) 관계없이 물리 키 기준으로 동작합니다</span>
           </div>
-          <button type="button" class="close-btn" onClick={props.onClose} title="닫기 (Esc)">×</button>
+          <button type="button" class="close-btn" aria-label="닫기" onClick={props.onClose} title="닫기 (Esc)">×</button>
         </div>
 
         <div class="shortcut-search-bar">

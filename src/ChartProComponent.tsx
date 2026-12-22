@@ -52,6 +52,7 @@ import {
 } from './plugins/shareChartHelpers'
 import { commitSharedDrawings, inspectShareToken, SHARE_MAX_DRAWINGS } from './plugins/shareValidation'
 import { buildColorStyles } from './plugins/colorPresets'
+import { COMPACT_CHART_QUERY, legendLayout } from './chart/compactChart'
 import { resolveCrosshairTarget } from './app/sync/crosshairBus'
 import {
   commitDrawingChanges,
@@ -194,6 +195,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   const [screenshotUrl, setScreenshotUrl] = createSignal('')
   const [drawingBarVisible, setDrawingBarVisible] = createSignal(props.drawingBarVisible)
+  const compactQuery = typeof window !== 'undefined' ? window.matchMedia?.(COMPACT_CHART_QUERY) : undefined
+  const [compactLegend, setCompactLegend] = createSignal(compactQuery?.matches ?? false)
+  const handleCompactLegend = (e: MediaQueryListEvent) => { setCompactLegend(e.matches) }
+  compactQuery?.addEventListener?.('change', handleCompactLegend)
+  onCleanup(() => compactQuery?.removeEventListener?.('change', handleCompactLegend))
+  let compactLegendApplied = false
   const [symbolSearchModalVisible, setSymbolSearchModalVisible] = createSignal(false)
   const [symbolSearchInitialQuery, setSymbolSearchInitialQuery] = createSignal('')
   const [shortcutModalVisible, setShortcutModalVisible] = createSignal(false)
@@ -1908,6 +1915,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     widget?.setStyles(t)
     untrack(applyColorStyles)
     const color = t === 'dark' ? '#929AA5' : '#76808F'
+    const { iconMarginTop } = legendLayout(compactLegend())
     widget?.setStyles({
       indicator: {
         tooltip: {
@@ -1916,7 +1924,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               id: 'visible',
               position: TooltipIconPosition.Middle,
               marginLeft: 8,
-              marginTop: 7,
+              marginTop: iconMarginTop,
               marginRight: 0,
               marginBottom: 0,
               paddingLeft: 0,
@@ -1935,7 +1943,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               id: 'invisible',
               position: TooltipIconPosition.Middle,
               marginLeft: 8,
-              marginTop: 7,
+              marginTop: iconMarginTop,
               marginRight: 0,
               marginBottom: 0,
               paddingLeft: 0,
@@ -1954,7 +1962,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               id: 'setting',
               position: TooltipIconPosition.Middle,
               marginLeft: 6,
-              marginTop: 7,
+              marginTop: iconMarginTop,
               marginBottom: 0,
               marginRight: 0,
               paddingLeft: 0,
@@ -1973,7 +1981,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               id: 'close',
               position: TooltipIconPosition.Middle,
               marginLeft: 6,
-              marginTop: 7,
+              marginTop: iconMarginTop,
               marginRight: 0,
               marginBottom: 0,
               paddingLeft: 0,
@@ -1992,6 +2000,16 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         }
       }
     })
+  })
+
+  createEffect(() => {
+    const compact = compactLegend()
+    // 데스크톱은 사용자 지정 스타일을 건드리지 않는다
+    if (!widget || (!compact && !compactLegendApplied)) return
+    compactLegendApplied = compact
+    const { styles: legendStyles, candleGapTop } = legendLayout(compact)
+    widget.setStyles(legendStyles)
+    widget.setPaneOptions({ id: 'candle_pane', gap: { top: candleGapTop } })
   })
 
   createEffect(() => {

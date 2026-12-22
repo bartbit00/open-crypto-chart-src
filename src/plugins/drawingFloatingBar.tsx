@@ -81,7 +81,7 @@ const DrawingFloatingBar: Component<DrawingFloatingBarProps> = props => {
       </button>
       <button type="button" class="tool-btn" onClick={props.onDuplicate}>복제</button>
       <button type="button" class="tool-btn danger" onClick={props.onDelete}>삭제</button>
-      <button type="button" class="tool-btn" onClick={props.onClose}>×</button>
+      <button type="button" class="tool-btn" aria-label="닫기" onClick={props.onClose}>×</button>
     </div>
   )
 }

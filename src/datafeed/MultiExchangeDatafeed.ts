@@ -253,21 +253,25 @@ let upbitRestInflight: Promise<void> | null = null
 /** 업비트 시세: WebSocket 캐시를 우선하고, 받지 못한 종목만 REST 큐로 조회 */
 async function fetchUpbitQuotes (codes: string[]): Promise<Map<string, UpbitQuote>> {
   await upbitLive.waitForTickers(codes, 3000)
-  if (upbitRestInflight) await upbitRestInflight
   const out = new Map<string, UpbitQuote>()
-  const missing: string[] = []
-  for (const code of codes) {
+  const fillFromLive = (): string[] => codes.filter(code => {
     const ticker = upbitLive.getTicker(code)
     if (ticker) out.set(code, ticker)
-    else missing.push(code)
-  }
+    return !out.has(code)
+  })
+  // 이미 다 받았으면 분당 한도를 기다리는 앞선 REST 요청에 묶이지 않는다
+  if (fillFromLive().length === 0) return out
+  while (upbitRestInflight) await upbitRestInflight
+  const missing = fillFromLive()
   if (missing.length === 0) return out
   // 헤더 김프용 기본 2종(KRW-BTC, KRW-USDT)을 함께 묶어 1회 REST로 중복 호출을 막는다
   const batch = Array.from(new Set([...missing, 'KRW-BTC', 'KRW-USDT'])).sort()
   const url = `${UPBIT_REST}/ticker?markets=${batch.map(encodeURIComponent).join(',')}`
   const task = (async () => {
     try {
-      const rows = await upbitQueue.schedule(url, () => fetchUpbitJson(url), 2)
+      // 대기하는 동안 WebSocket이 채웠으면 REST를 건너뛴다
+      const rows = await upbitQueue.schedule(url, () => fetchUpbitJson(url), 2,
+        () => missing.every(code => upbitLive.getTicker(code) !== undefined))
       if (Array.isArray(rows)) {
         const now = Date.now()
         const seeded = []
@@ -300,6 +304,7 @@ async function fetchUpbitQuotes (codes: string[]): Promise<Map<string, UpbitQuot
   } finally {
     if (upbitRestInflight === task) upbitRestInflight = null
   }
+  fillFromLive()
   return out
 }
 

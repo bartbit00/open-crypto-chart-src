@@ -107,12 +107,18 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
       <Show when={open()}>
         <div
           class="oc-menu"
+          role="dialog"
+          aria-label="배치 · 동기화"
           style={{ top: `${position().top}px`, left: `${position().left}px` }}
           onKeyDown={e => {
             e.stopPropagation()
             if (e.key === 'Escape') setOpen(false)
           }}
         >
+          <div class="oc-menu-head">
+            <b>배치 · 동기화</b>
+            <button type="button" aria-label="배치 메뉴 닫기" onClick={() => setOpen(false)}>×</button>
+          </div>
           <div class="oc-menu-title">분할 화면 동기화</div>
           <div class="oc-menu-row">
             <For each={SYNC_LABELS}>

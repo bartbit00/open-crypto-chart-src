@@ -1,6 +1,7 @@
 import { ExtendedKLineData } from '../../types'
 import { MARKET_CAPABILITIES } from '../marketCapabilities'
 import { createReconnectingSocket, ReconnectingSocket, ReconnectingSocketOptions, SocketStatus } from '../net/reconnectingSocket'
+import { readCachedUpbitTicker, UPBIT_TICKER_TTL_MS, upbitWsCooldown, writeCachedUpbitTickers } from '../net/upbitSession'
 
 export interface UpbitTicker {
   code: string
@@ -22,6 +23,7 @@ export interface UpbitLiveOptions {
 }
 
 const CACHE_MAX_AGE_MS = 25_000
+const PERSIST_INTERVAL_MS = 2000
 const UPBIT_DEFAULT_BACKOFF = [3000, 10_000, 30_000, 60_000]
 
 export function createUpbitLive (options: UpbitLiveOptions = {}) {
@@ -35,6 +37,24 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
   const reconnectListeners = new Set<() => void>()
   const tickers = new Map<string, UpbitTicker>()
   const decoder = new TextDecoder()
+  /** 직전 페이지의 캐시에서 되살린 종목 */
+  const restored = new Set<string>()
+  const persistedAt = new Map<string, number>()
+  let wsCooling = false
+
+  const applyTicker = (ticker: UpbitTicker): void => {
+    tickers.set(ticker.code, ticker)
+    restored.delete(ticker.code)
+    tickerSubs.get(ticker.code)?.forEach(listener => listener(ticker))
+  }
+
+  const restore = (code: string): UpbitTicker | undefined => {
+    const cached = readCachedUpbitTicker(code)
+    if (!cached) return undefined
+    tickers.set(code, cached)
+    restored.add(code)
+    return cached
+  }
 
   let socket: ReconnectingSocket | null = null
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -66,6 +86,10 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
     } catch {
       return
     }
+    if (wsCooling) {
+      wsCooling = false
+      upbitWsCooldown.clear()
+    }
     if (msg?.type === 'ticker') {
       const ticker: UpbitTicker = {
         code: msg.code,
@@ -78,8 +102,11 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
         isSnapshot: msg.stream_type === 'SNAPSHOT'
       }
       if (!Number.isFinite(ticker.price)) return
-      tickers.set(ticker.code, ticker)
-      tickerSubs.get(ticker.code)?.forEach(listener => listener(ticker))
+      applyTicker(ticker)
+      if (ticker.receivedAt - (persistedAt.get(ticker.code) ?? 0) >= PERSIST_INTERVAL_MS) {
+        persistedAt.set(ticker.code, ticker.receivedAt)
+        writeCachedUpbitTickers([ticker])
+      }
     } else if (typeof msg?.type === 'string' && msg.type.startsWith('candle.')) {
       const bar: ExtendedKLineData = {
         timestamp: Date.parse(`${msg.candle_date_time_utc}Z`),
@@ -97,6 +124,8 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
 
   const openSocket = (): void => {
     lastSent = ''
+    const retryAt = upbitWsCooldown.read()
+    wsCooling = retryAt > 0
     socket = createReconnectingSocket({
       backoffMs: UPBIT_DEFAULT_BACKOFF,
       ...options.socket,
@@ -110,6 +139,11 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
         send(lastSent)
       },
       onMessage: handleMessage,
+      initialDelayMs: retryAt > 0 ? retryAt - Date.now() : 0,
+      onRetryScheduled: delayMs => {
+        wsCooling = true
+        upbitWsCooldown.write(Date.now() + delayMs)
+      },
       onReconnected: () => reconnectListeners.forEach(listener => listener())
     })
   }
@@ -150,25 +184,33 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
 
   const getTicker = (code: string): UpbitTicker | undefined => {
     const ticker = tickers.get(code)
-    if (!ticker) return undefined
-    const streaming = tickerSubs.has(code) && socket?.status() === 'open'
-    return streaming || Date.now() - ticker.receivedAt < CACHE_MAX_AGE_MS ? ticker : undefined
+    if (ticker) {
+      const streaming = tickerSubs.has(code) && socket?.status() === 'open'
+      if (streaming || Date.now() - ticker.receivedAt < CACHE_MAX_AGE_MS) return ticker
+    }
+    // 새 페이지이거나 다른 탭이 더 최근에 받아 둔 시세
+    return restore(code)
   }
 
   const subscribeTicker = (code: string, listener: (ticker: UpbitTicker) => void = () => {}): (() => void) => {
     const set = tickerSubs.get(code) ?? new Set()
     tickerSubs.set(code, set)
     // 같은 함수를 두 번 넘겨도 구독이 따로 해제되도록 감싼다
-    return addTo(set, (t: UpbitTicker) => listener(t), () => tickerSubs.delete(code))
+    const wrapped = (t: UpbitTicker): void => listener(t)
+    const off = addTo(set, wrapped, () => tickerSubs.delete(code))
+    const known = tickers.get(code)
+    const cached = known && Date.now() - known.receivedAt < UPBIT_TICKER_TTL_MS ? known : restore(code)
+    if (cached && restored.has(code)) wrapped(cached)
+    return off
   }
 
   const seedTickers = (rows: UpbitTicker[]): void => {
+    writeCachedUpbitTickers(rows)
     for (const ticker of rows) {
       if (!Number.isFinite(ticker.price)) continue
       const existing = tickers.get(ticker.code)
       if (existing && existing.receivedAt >= ticker.receivedAt) continue
-      tickers.set(ticker.code, ticker)
-      tickerSubs.get(ticker.code)?.forEach(listener => listener(ticker))
+      applyTicker(ticker)
     }
   }
 
@@ -208,7 +250,8 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
             }
           }))
         }
-        if (!socket || socket.status() === 'closed' || socket.status() === 'reconnecting') {
+        // 끊겼거나, 첫 연결이 대기 시간 안에 시작되지 않으면 기다리지 않는다
+        if (!socket || socket.status() === 'closed' || socket.status() === 'reconnecting' || socket.deferredRemainingMs() >= timeoutMs) {
           clearTimeout(timer)
           resolve()
         }

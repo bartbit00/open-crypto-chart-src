@@ -82,7 +82,7 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
           <h3>셀퍼럴 · 실ROI · 백업</h3>
           <p class="sub">{props.currentTicker} ({props.currentExchange})</p>
         </div>
-        <button type="button" class="close-btn" onClick={props.onClose} title="닫기">×</button>
+        <button type="button" class="close-btn" aria-label="닫기" onClick={props.onClose} title="닫기">×</button>
       </div>
 
       <div class="panel-tabs">

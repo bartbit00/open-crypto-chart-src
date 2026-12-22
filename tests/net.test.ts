@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRateLimitedQueue, RateLimitError } from '../src/datafeed/net/rateLimitedQueue'
 import { createReconnectingSocket } from '../src/datafeed/net/reconnectingSocket'
 import { createUpbitLive } from '../src/datafeed/live/upbitLive'
+import { resetUpbitMemoryFallback } from '../src/datafeed/net/upbitSession'
 import { createTickerHub } from '../src/datafeed/live/tickerHub'
 import { createBinanceMiniTicker } from '../src/datafeed/live/binanceMiniTicker'
 import MultiExchangeDatafeed from '../src/datafeed/MultiExchangeDatafeed'
@@ -42,7 +43,17 @@ function fakeTarget () {
   }
 }
 
-beforeEach(() => { FakeSocket.instances = [] })
+beforeEach(() => {
+  FakeSocket.instances = []
+  // 업비트 캐시·쿨다운(oc:upbit:*)은 테스트마다 새 저장소에 둔다
+  const data = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+    removeItem: (key: string) => { data.delete(key) }
+  })
+  resetUpbitMemoryFallback()
+})
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -60,7 +71,7 @@ describe('rateLimitedQueue', () => {
     }
   }
 
-  it('요청 시작 간격을 10.5초 이상 둔다', async () => {
+  it('요청 시작 간격을 지정한 값 이상 둔다', async () => {
     const clock = makeClock()
     const queue = createRateLimitedQueue({ minIntervalMs: 10_500, ...clock })
     const starts: number[] = []

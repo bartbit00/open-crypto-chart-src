@@ -14,10 +14,12 @@ export async function fetchUpbitJson (url: string): Promise<any> {
   try {
     res = await fetch(url)
   } catch {
-    // 업비트 429 응답은 CORS 헤더가 없어 브라우저에서 네트워크 오류로 보일 수 있다
-    throw new RateLimitError('Upbit fetch failed')
+    // 업비트 429 응답은 CORS 헤더가 없어 브라우저에서 네트워크 오류로 보일 수 있다. 단순 단절과 구분되지 않아 저장하지 않는다
+    throw new RateLimitError('Upbit fetch failed', { persist: false })
   }
-  if (res.status === 429) throw new RateLimitError()
+  if (res.status === 429) {
+    throw new RateLimitError('HTTP 429', { retryAfterMs: (Number(res.headers?.get('retry-after')) || 0) * 1000 })
+  }
   return res.ok ? res.json() : null
 }
 

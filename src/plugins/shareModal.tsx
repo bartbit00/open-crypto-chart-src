@@ -97,7 +97,7 @@ const ShareChartModal: Component<ShareChartModalProps> = props => {
             <span class="title">🔗 차트 & 작도 공유</span>
             <span class="badge">{props.symbolLabel} · {props.periodText} · 작도 {props.drawingCount}개</span>
           </div>
-          <button type="button" class="close-btn" onClick={props.onClose} title="닫기 (Esc)">×</button>
+          <button type="button" class="close-btn" aria-label="닫기" onClick={props.onClose} title="닫기 (Esc)">×</button>
         </div>
 
         <Show when={props.pngDataUrl}>
@@ -182,7 +182,7 @@ export const ShareReceiveModal: Component<ShareReceiveModalProps> = props => {
           <div class="title-wrap">
             <span class="title">공유받은 차트</span>
           </div>
-          <button type="button" class="close-btn" onClick={props.onCancel} title="취소 (Esc)">×</button>
+          <button type="button" class="close-btn" aria-label="닫기" onClick={props.onCancel} title="취소 (Esc)">×</button>
         </div>
 
         <dl class="share-summary">

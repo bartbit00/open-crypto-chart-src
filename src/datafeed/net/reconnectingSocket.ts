@@ -20,6 +20,9 @@ export interface ReconnectingSocketOptions {
   onOpen?: (send: (data: string) => void) => void
   onMessage: (data: any) => void
   onReconnected?: () => void
+  /** 첫 연결을 이만큼 늦춘다 (직전 페이지의 실패 쿨다운) */
+  initialDelayMs?: number
+  onRetryScheduled?: (delayMs: number) => void
 }
 
 export interface ReconnectingSocket {
@@ -27,6 +30,8 @@ export interface ReconnectingSocket {
   close (): void
   status (): SocketStatus
   lastMessageAt (): number
+  /** 첫 연결을 미루는 중이면 남은 시간, 아니면 0 */
+  deferredRemainingMs (): number
 }
 
 const DEFAULT_BACKOFF = [1000, 2000, 5000, 10_000, 30_000]
@@ -44,6 +49,8 @@ export function createReconnectingSocket (options: ReconnectingSocketOptions): R
   let closed = !Impl
   let attempts = 0
   let needsResync = false
+  let deferred = false
+  let deferredUntil = 0
   let lastMessageAt = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -96,11 +103,14 @@ export function createReconnectingSocket (options: ReconnectingSocketOptions): R
     needsResync = true
     const base = backoff[Math.min(attempts, backoff.length - 1)]
     attempts += 1
-    reconnectTimer = setTimeout(connect, Math.round(base * (1 + (random() * 2 - 1) * jitter)))
+    const delay = Math.round(base * (1 + (random() * 2 - 1) * jitter))
+    reconnectTimer = setTimeout(connect, delay)
+    options.onRetryScheduled?.(delay)
   }
 
   const connect = (): void => {
     if (closed) return
+    deferred = false
     clearTimers()
     detach()
     let socket: any
@@ -152,7 +162,7 @@ export function createReconnectingSocket (options: ReconnectingSocketOptions): R
   // 네트워크가 바뀌면 OPEN으로 보이는 소켓도 죽어 있을 수 있어 항상 새로 붙는다
   const onOnline = (): void => { reconnectNow() }
   const onVisibility = (): void => {
-    if (documentTarget?.visibilityState === 'hidden') return
+    if (documentTarget?.visibilityState === 'hidden' || deferred) return
     const stale = options.staleTimeoutMs !== undefined && Date.now() - lastMessageAt > options.staleTimeoutMs
     if (status !== 'open' || stale) reconnectNow()
   }
@@ -160,13 +170,20 @@ export function createReconnectingSocket (options: ReconnectingSocketOptions): R
   if (!closed) {
     windowTarget?.addEventListener('online', onOnline)
     documentTarget?.addEventListener('visibilitychange', onVisibility)
-    connect()
+    if (options.initialDelayMs && options.initialDelayMs > 0) {
+      deferred = true
+      deferredUntil = Date.now() + options.initialDelayMs
+      reconnectTimer = setTimeout(connect, options.initialDelayMs)
+    } else {
+      connect()
+    }
   }
 
   return {
     send,
     status: () => status,
     lastMessageAt: () => lastMessageAt,
+    deferredRemainingMs: () => deferred && !closed ? Math.max(0, deferredUntil - Date.now()) : 0,
     close () {
       if (closed) return
       closed = true

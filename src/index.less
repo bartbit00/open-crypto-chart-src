@@ -100,3 +100,23 @@
     }
   }
 }
+
+// 협폭에서 그리기 바가 열려도 워터마크가 좌우로 잘리지 않게 한다
+@media (max-width: 768px) {
+  .@{prefix-cls} .@{prefix-cls}-watermark {
+    left: 0;
+    right: 0;
+    transform: translateY(-50%);
+    padding: 0 8px;
+    text-align: center;
+    white-space: normal;
+
+    .@{prefix-cls}-watermark-text {
+      display: inline-block;
+      max-width: 100%;
+      font-size: 14px;
+      font-size: clamp(11px, 3.4vw, 18px);
+      letter-spacing: 0.08em;
+    }
+  }
+}

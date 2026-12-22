@@ -112,14 +112,20 @@ const PeriodBar: Component<PeriodBarProps> = props => {
             e.preventDefault()
           }
         }}>
-      <div class='menu-container'>
+      <button
+        type="button"
+        class="menu-container"
+        aria-label="그리기 도구 모음"
+        aria-pressed={props.spread}
+        title={props.spread ? '그리기 도구 닫기' : '그리기 도구 열기'}
+        onClick={() => props.onMenuClick()}>
         <svg
           class={props.spread ? '' : 'rotate'}
           viewBox="0 0 1024 1024"
-          onClick={props.onMenuClick}>
+          aria-hidden="true">
           <path d="M192.037 287.953h640.124c17.673 0 32-14.327 32-32s-14.327-32-32-32H192.037c-17.673 0-32 14.327-32 32s14.327 32 32 32zM832.161 479.169H438.553c-17.673 0-32 14.327-32 32s14.327 32 32 32h393.608c17.673 0 32-14.327 32-32s-14.327-32-32-32zM832.161 735.802H192.037c-17.673 0-32 14.327-32 32s14.327 32 32 32h640.124c17.673 0 32-14.327 32-32s-14.327-32-32-32zM319.028 351.594l-160 160 160 160z"/>
         </svg>
-      </div>
+      </button>
       <Show when={props.symbol}>
         <div
           class="symbol"

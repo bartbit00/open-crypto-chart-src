@@ -171,43 +171,46 @@ const DrawingBar: Component<DrawingBarProps> = props => {
           )
         }
       </div>
-      <div
-        class="item">
-        <span
-          style="width:32px;height:32px"
-          onClick={() => {
-            const currentLock = !lock()
-            setLock(currentLock)
-            props.onLockChange(currentLock)
-          }}>
+      <button
+        type="button"
+        class="item"
+        aria-label={lock() ? '작도 잠금 해제' : '작도 잠금'}
+        onClick={() => {
+          const currentLock = !lock()
+          setLock(currentLock)
+          props.onLockChange(currentLock)
+        }}>
+        <span style="width:32px;height:32px">
           {
             lock() ? <Icon name="lock"/> : <Icon name="unlock" />
           }
         </span>
-      </div>
-      <div
-        class="item">
-        <span
-          style="width:32px;height:32px"
-          onClick={() => {
-            const v = !visible()
-            setVisible(v)
-            props.onVisibleChange(v)
-          }}>
+      </button>
+      <button
+        type="button"
+        class="item"
+        aria-label={visible() ? '작도 숨기기' : '작도 표시'}
+        onClick={() => {
+          const v = !visible()
+          setVisible(v)
+          props.onVisibleChange(v)
+        }}>
+        <span style="width:32px;height:32px">
           {
             visible() ? <Icon name="visible" /> : <Icon name="invisible" />
           }
         </span>
-      </div>
+      </button>
       <span class="split-line"/>
-      <div
-        class="item">
-        <span
-          style="width:32px;height:32px"
-          onClick={() => { props.onRemoveClick(GROUP_ID) }}>
+      <button
+        type="button"
+        class="item"
+        aria-label="작도 모두 삭제"
+        onClick={() => { props.onRemoveClick(GROUP_ID) }}>
+        <span style="width:32px;height:32px">
           <Icon name="remove" />
         </span>
-      </div>
+      </button>
     </div>
   )
 }

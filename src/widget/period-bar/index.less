@@ -73,12 +73,22 @@
     align-items: center;
     width: @drawing-bar-width;
     box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
     border-right: solid 1px var(--klinecharts-pro-border-color);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid var(--klinecharts-pro-primary-color);
+      outline-offset: -2px;
+    }
     svg {
       fill: var(--klinecharts-pro-text-color);
       width: 24px;
       height: 24px;
-      cursor: pointer;
       transition: all .2s;
       &.rotate {
         transform: rotate(180deg);

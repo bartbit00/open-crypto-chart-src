@@ -134,7 +134,7 @@ function fetchUpbit (url: string): Promise<unknown> {
       return await fetchJson(url)
     } catch (err) {
       // 업비트 429 응답은 CORS 헤더가 없어 네트워크 오류로 보일 수 있다
-      if ((err as Error).name === 'TypeError') throw new RateLimitError('Upbit fetch failed')
+      if ((err as Error).name === 'TypeError') throw new RateLimitError('Upbit fetch failed', { persist: false })
       throw err
     }
   })

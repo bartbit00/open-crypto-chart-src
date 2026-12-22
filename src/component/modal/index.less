@@ -29,14 +29,26 @@
       position: relative;
       box-sizing: border-box;
       border-bottom: solid 1px var(--klinecharts-pro-border-color);
+      .close-btn {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        margin-right: -13px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+        &:hover .close-icon {
+          fill: var(--klinecharts-pro-primary-color);
+        }
+      }
       .close-icon {
         width: 14px;
         height: 14px;
-        cursor: pointer;
         fill: var(--klinecharts-pro-text-color);
-        &:hover {
-          fill: var(--klinecharts-pro-primary-color);
-        }
       }
     }
     .content-container {
