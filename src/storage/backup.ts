@@ -7,6 +7,7 @@ import {
   WorkspaceV2
 } from '../app/stores/workspaceStore'
 import { AlertV2, ALERTS_KEY, convertV1Alert, isAlertV2, readAlertData } from '../alerts/alertStore'
+import { TELEGRAM_KEY } from '../alerts/channels/telegram'
 import { isValidWatchlistState, WATCHLIST_STORAGE_KEY, WatchlistState } from '../app/stores/watchlistStore'
 import { MARKET_EXCHANGES } from '../datafeed/marketKey'
 import { sanitizeJson } from '../plugins/shareValidation'
@@ -16,6 +17,8 @@ import { mergeDrawingLists } from './drawingSync'
 
 export const BACKUP_MAX_BYTES = 10 * 1024 * 1024
 export const PRE_RESTORE_KEY = 'oc:backup:pre-restore'
+/** 비밀값이 든 키. 백업에 담지도, 복원으로 덮어쓰지도 않는다 */
+export const NEVER_BACKUP_KEYS: readonly string[] = [TELEGRAM_KEY]
 
 export interface BackupFile {
   app: 'open-crypto-chart'
@@ -48,7 +51,7 @@ export function createBackup (prefix: string, storage: Storage = localStorage): 
   const drawings: Record<string, SavedDrawing[]> = {}
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i)
-    if (!key?.startsWith(drawingPrefix(prefix))) continue
+    if (!key?.startsWith(drawingPrefix(prefix)) || NEVER_BACKUP_KEYS.includes(key)) continue
     const list = readJson(storage, key)
     if (Array.isArray(list) && list.length > 0) drawings[key.slice(drawingPrefix(prefix).length)] = list
   }
@@ -138,6 +141,8 @@ export function restoreBackup (backup: BackupFile, prefix: string, storage: Stor
     // base가 비어 있으면 병합은 "현재 항목 유지 + 백업 항목 우선"이 된다
     writes.set(key, JSON.stringify(mergeDrawingLists([], Array.isArray(current) ? current : [], list)))
   }
+
+  NEVER_BACKUP_KEYS.forEach(key => writes.delete(key))
 
   const previous = new Map<string, string | null>()
   for (const key of writes.keys()) previous.set(key, storage.getItem(key))

@@ -1,3 +1,4 @@
+import { ChannelBound, isChannelDrawing, linePointCount } from '../alerts/lineValue'
 import { PALETTE } from './colorPresets'
 import { Component, For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { clampMenuPosition, formatMenuPrice, inferAlertCondition } from './contextMenuHelpers'
@@ -53,6 +54,7 @@ export interface ChartContextMenuProps {
   onClose: () => void
   onResetView: () => void
   onAddPriceAlert: (price: number, condition: 'above' | 'below') => void
+  onAddTrendlineAlert: (overlayId: string, bound?: ChannelBound) => void
   onDrawHorizontalLine: (price: number, timestamp?: number) => void
   onDrawVerticalLine: (timestamp?: number, price?: number) => void
   onAddTextNote: (price: number, timestamp?: number) => void
@@ -172,6 +174,18 @@ const ChartContextMenu: Component<ChartContextMenuProps> = props => {
             </For>
           </div>
           <div class="ctx-divider" />
+          <Show when={linePointCount(props.state.overlayName ?? '')}>
+            <For each={isChannelDrawing(props.state.overlayName ?? '')
+              ? [['upper', '채널 상단 알람 추가'], ['lower', '채널 하단 알람 추가']] as Array<[ChannelBound, string]>
+              : [[undefined, '추세선 알람 추가']] as Array<[ChannelBound | undefined, string]>}>
+              {([bound, text]) => (
+                <button type="button" class="ctx-item" onClick={() => runAction(() => props.onAddTrendlineAlert(props.state.overlayId!, bound))}>
+                  <span class="ctx-label">🔔 {text}</span>
+                </button>
+              )}
+            </For>
+            <div class="ctx-divider" />
+          </Show>
           <button type="button" class="ctx-item" onClick={() => runAction(() => props.onOverlayStyleChange(props.state.overlayId!, 'solid'))}>
             <span class="ctx-label">─── 실선으로 변경</span>
           </button>

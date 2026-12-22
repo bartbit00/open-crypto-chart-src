@@ -1,4 +1,4 @@
-import { Component, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
+import { Component, For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
 import {
   DEFAULT_CRYPTO_SYMBOLS,
   FavoriteControls,
@@ -81,6 +81,12 @@ const TerminalApp: Component = () => {
   const [catalog, setCatalog] = createSignal<SymbolInfo[]>(DEFAULT_CRYPTO_SYMBOLS)
   const [review, setReview] = createSignal<ReviewQueue | null>(null)
   let visibleSymbols: SymbolInfo[] = []
+
+  // 좁은 화면의 시트·작도 바 상태는 저장하지 않는다. 데스크톱 설정은 그대로 남는다
+  const compactQuery = window.matchMedia('(max-width: 768px)')
+  const [compact, setCompact] = createSignal(compactQuery.matches)
+  const [sheet, setSheet] = createSignal<'watch' | 'alerts' | 'menu' | null>(null)
+  const [compactDrawingBar, setCompactDrawingBar] = createSignal(false)
 
   // #share= 링크는 스크리너 해시가 아니므로 차트가 먼저 열린다
   const initialQuery = parseScreenerQuery(window.location.hash)
@@ -174,7 +180,20 @@ const TerminalApp: Component = () => {
     }
   }
 
+  const sideTab = () => {
+    if (!compact()) return sidebarTab()
+    const open = sheet()
+    return open === 'watch' || open === 'alerts' ? open : null
+  }
+  const sideOpen = () => compact() ? sideTab() !== null : watchlistOpen()
+
+  const openSheet = (next: 'watch' | 'alerts' | 'menu') => {
+    if (next !== 'menu') openChart()
+    setSheet(current => current === next ? null : next)
+  }
+
   const selectWatchSymbol = (s: SymbolInfo) => {
+    setSheet(null)
     const all = ws().sync.symbol
     setWs(w => ({ ...w, panes: w.panes.map((pane, i) => all || i === w.activePane ? { ...pane, symbol: s } : pane) }))
     pushSymbols(all ? paneIndices() : [activePaneIdx()])
@@ -389,6 +408,13 @@ const TerminalApp: Component = () => {
       }
     }
 
+    const handleCompact = (e: MediaQueryListEvent) => batch(() => {
+      setCompact(e.matches)
+      setSheet(null)
+    })
+    compactQuery.addEventListener('change', handleCompact)
+    onCleanup(() => compactQuery.removeEventListener('change', handleCompact))
+
     window.addEventListener('keydown', handleGlobalShortcuts)
     window.addEventListener('hashchange', handleHashChange)
     window.addEventListener('pagehide', workspaceSaver.flush)
@@ -509,6 +535,27 @@ const TerminalApp: Component = () => {
     return `${hrs}h ${String(mins).padStart(2, '0')}m`
   }
 
+  const layoutMenu = () => (
+    <LayoutMenu
+      layout={layout()}
+      sync={ws().sync}
+      colorPreset={colorPreset()}
+      builtins={builtinPresets(ws())}
+      presets={presets()}
+      onLayout={changeLayout}
+      onSync={changeSync}
+      onColorPreset={preset => setWs(w => ({ ...w, colorPreset: preset }))}
+      onLoad={loadPreset}
+      onSave={savePreset}
+      onDuplicate={duplicatePreset}
+      onRename={(id, name) => updatePresets(renameLayoutPreset(presets(), id, name))}
+      onDelete={id => updatePresets(deleteLayoutPreset(presets(), id))}
+      onExport={exportBackup}
+      onImport={importBackup}
+    />
+  )
+  const toggleTheme = () => setWs(w => ({ ...w, theme: w.theme === 'dark' ? 'light' : 'dark' }))
+
   return (
     <div
       class="oc-terminal-root"
@@ -522,29 +569,13 @@ const TerminalApp: Component = () => {
             <button type="button" classList={{ active: view() === 'chart' }} onClick={openChart}>차트 작업판</button>
             <button type="button" classList={{ active: view() === 'screener' }} onClick={openScreener}>스크리너</button>
           </div>
-          <LayoutMenu
-            layout={layout()}
-            sync={ws().sync}
-            colorPreset={colorPreset()}
-            builtins={builtinPresets(ws())}
-            presets={presets()}
-            onLayout={changeLayout}
-            onSync={changeSync}
-            onColorPreset={preset => setWs(w => ({ ...w, colorPreset: preset }))}
-            onLoad={loadPreset}
-            onSave={savePreset}
-            onDuplicate={duplicatePreset}
-            onRename={(id, name) => updatePresets(renameLayoutPreset(presets(), id, name))}
-            onDelete={id => updatePresets(deleteLayoutPreset(presets(), id))}
-            onExport={exportBackup}
-            onImport={importBackup}
-          />
+          {layoutMenu()}
         </div>
 
         <div class="oc-header-ticker">
           <span class={`live-dot ${feedStatus()}`} title="헤더 시세 수신 상태" />
           <span class="muted">{FEED_LABELS[feedStatus()]}</span>
-          <span class="t-item">
+          <span class="t-item t-main">
             <b>{activeSymbol().shortName ?? activeSymbol().ticker}</b>
             <span class="muted">{EXCHANGE_LABELS[exchangeOf(activeSymbol())]}</span>
             <Show when={activeQuote()} fallback={<span class="t-val">—</span>}>
@@ -596,7 +627,7 @@ const TerminalApp: Component = () => {
           <button
             type="button"
             class="oc-chip-btn"
-            onClick={() => setWs(w => ({ ...w, theme: w.theme === 'dark' ? 'light' : 'dark' }))}
+            onClick={toggleTheme}
           >
             {theme() === 'dark' ? '라이트' : '다크'}
           </button>
@@ -625,7 +656,7 @@ const TerminalApp: Component = () => {
             theme={theme()}
             timezone={timezone()}
             colorPreset={colorPreset()}
-            drawingBar={drawingBar()}
+            drawingBar={compact() ? compactDrawingBar() : drawingBar()}
             storageKey={STORAGE_KEY}
             bus={crosshairBus}
             favorites={favorites}
@@ -633,7 +664,7 @@ const TerminalApp: Component = () => {
             onFocus={idx => setWs(w => focusPane(w, idx))}
             onToggleMaximize={idx => setWs(w => toggleMaximize(w, idx))}
             onPaneChange={handlePaneChange}
-            onDrawingBarToggle={visible => updateUi({ drawingBar: visible })}
+            onDrawingBarToggle={visible => compact() ? setCompactDrawingBar(visible) : updateUi({ drawingBar: visible })}
             onInstance={(idx, chart, mounted) => {
               if (mounted) paneInstances[idx] = chart
               else if (paneInstances[idx] === chart) paneInstances[idx] = null
@@ -643,7 +674,11 @@ const TerminalApp: Component = () => {
             }}
           />
 
-          <div class="oc-sidebar" classList={{ closed: !watchlistOpen() }}>
+          <div class="oc-sidebar" classList={{ closed: !sideOpen() }}>
+            <div class="oc-sheet-head">
+              <b>{sideTab() === 'alerts' ? `알람 (${activeAlertCount()})` : '관심종목'}</b>
+              <button type="button" aria-label="닫기" onClick={() => setSheet(null)}>×</button>
+            </div>
             <div class="oc-side-tabs">
               <button type="button" class={sidebarTab() === 'watch' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'watch' })}>
                 ★ 관심종목
@@ -653,7 +688,7 @@ const TerminalApp: Component = () => {
               </button>
             </div>
             <WatchlistPanel
-              open={watchlistOpen() && sidebarTab() === 'watch'}
+              open={sideOpen() && sideTab() === 'watch'}
               state={watchlists()}
               catalog={catalog()}
               activeSymbol={activeSymbol()}
@@ -662,7 +697,7 @@ const TerminalApp: Component = () => {
               onStartReview={startReview}
               onVisibleChange={symbols => { visibleSymbols = symbols }}
             />
-            <Show when={watchlistOpen() && sidebarTab() === 'alerts'}>
+            <Show when={sideOpen() && sideTab() === 'alerts'}>
               <AlertPanel
                 alerts={alerts()}
                 fires={alertFires()}
@@ -687,6 +722,52 @@ const TerminalApp: Component = () => {
           />
         </Show>
       </div>
+
+      <Show when={compact()}>
+        <Show when={sheet()}>
+          <div class="oc-backdrop" onClick={() => setSheet(null)} />
+        </Show>
+        <Show when={sheet() === 'menu'}>
+          <div class="oc-menu-sheet" role="dialog" aria-label="메뉴">
+            <div class="oc-sheet-head">
+              <b>메뉴</b>
+              <button type="button" aria-label="닫기" onClick={() => setSheet(null)}>×</button>
+            </div>
+            <Show when={view() === 'chart' && paneIndices().length > 1}>
+              <div class="oc-sheet-label">보이는 차트 · 넓은 화면에서는 {paneIndices().length}분할 그대로입니다</div>
+              <div class="oc-pane-picker">
+                <For each={paneIndices()}>
+                  {idx => (
+                    <button
+                      type="button"
+                      classList={{ active: activePaneIdx() === idx }}
+                      onClick={() => {
+                        setWs(w => focusPane(w, idx))
+                        setSheet(null)
+                      }}
+                    >
+                      {idx + 1}. {ws().panes[idx].symbol.shortName ?? ws().panes[idx].symbol.ticker} {ws().panes[idx].period.text}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+            {layoutMenu()}
+            <button type="button" class="oc-sheet-btn" onClick={toggleTheme}>
+              {theme() === 'dark' ? '라이트 테마로' : '다크 테마로'}
+            </button>
+          </div>
+        </Show>
+        <nav class="oc-tabbar" aria-label="하단 메뉴">
+          <button type="button" classList={{ active: view() === 'chart' && !sheet() }} onClick={() => { openChart(); setSheet(null) }}>차트</button>
+          <button type="button" classList={{ active: sheet() === 'watch' }} onClick={() => openSheet('watch')}>관심종목</button>
+          <button type="button" classList={{ active: sheet() === 'alerts' }} onClick={() => openSheet('alerts')}>
+            알람{activeAlertCount() ? ` ${activeAlertCount()}` : ''}
+          </button>
+          <button type="button" classList={{ active: view() === 'screener' && !sheet() }} onClick={() => { openScreener(); setSheet(null) }}>스크리너</button>
+          <button type="button" classList={{ active: sheet() === 'menu' }} onClick={() => openSheet('menu')}>메뉴</button>
+        </nav>
+      </Show>
     </div>
   )
 }

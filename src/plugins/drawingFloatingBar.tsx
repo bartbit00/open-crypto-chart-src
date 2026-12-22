@@ -1,3 +1,4 @@
+import { ChannelBound, isChannelDrawing, linePointCount } from '../alerts/lineValue'
 import { PALETTE } from './colorPresets'
 import { Component, For, Show, createSignal } from 'solid-js'
 
@@ -15,6 +16,7 @@ export interface DrawingFloatingBarProps {
   onToggleLock: () => void
   onDuplicate: () => void
   onDelete: () => void
+  onAddTrendlineAlert: (bound?: ChannelBound) => void
   onClose: () => void
 }
 
@@ -60,6 +62,16 @@ const DrawingFloatingBar: Component<DrawingFloatingBarProps> = props => {
             props.onTextChange?.(val)
           }}
         />
+      </Show>
+      <Show when={linePointCount(props.overlayName)}>
+        <span class="divider" />
+        <Show
+          when={isChannelDrawing(props.overlayName)}
+          fallback={<button type="button" class="tool-btn alert" onClick={() => props.onAddTrendlineAlert()}>🔔 추세선 알람 추가</button>}
+        >
+          <button type="button" class="tool-btn alert" onClick={() => props.onAddTrendlineAlert('upper')}>🔔 상단 알람</button>
+          <button type="button" class="tool-btn alert" onClick={() => props.onAddTrendlineAlert('lower')}>🔔 하단 알람</button>
+        </Show>
       </Show>
       <span class="divider" />
       <button type="button" class="tool-btn" onClick={props.onToggleLock}>

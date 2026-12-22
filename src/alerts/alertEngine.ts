@@ -11,7 +11,9 @@ import {
   isValidAlertPrice,
   TERMINAL_ALERT_PREFIX
 } from './alertStore'
+import { sendTelegramAlerts } from './channels/telegram'
 import { createLeaderElector, LeaderElector } from './leader'
+import { trendlinePriceAt } from './lineValue'
 
 /** 직전 가격이 없으면(최초 틱) 기준가만 잡고 울리지 않는다 */
 export function evaluateCross (
@@ -30,7 +32,8 @@ export function evaluateCross (
 
 export function formatFireMessage (fire: AlertFireLog): string {
   const up = fire.direction === 'cross_up' || (fire.direction === 'cross_any' && fire.triggerPrice >= fire.targetPrice)
-  return `[${fire.ticker}] 목표가 ${fire.targetPrice} ${up ? '상향 돌파' : '하향 이탈'} (현재가 ${fire.triggerPrice})${fire.note ? ` · ${fire.note}` : ''}`
+  const target = fire.kind === 'trendline' ? `추세선 ${Number(fire.targetPrice.toPrecision(8))}` : `목표가 ${fire.targetPrice}`
+  return `[${fire.ticker}] ${target} ${up ? '상향 돌파' : '하향 이탈'} (현재가 ${fire.triggerPrice})${fire.note ? ` · ${fire.note}` : ''}`
 }
 
 export interface AlertNotifier {
@@ -51,7 +54,8 @@ interface Baseline {
   prev?: number
 }
 
-const signature = (a: AlertV2): string => `${a.symbolKey}|${a.targetPrice}|${a.direction}`
+const signature = (a: AlertV2): string =>
+  `${a.symbolKey}|${a.trendline ? JSON.stringify(a.trendline) : a.targetPrice}|${a.direction}`
 
 export function createAlertEngine (options: AlertEngineOptions) {
   const { store, hub, elector } = options
@@ -71,11 +75,12 @@ export function createAlertEngine (options: AlertEngineOptions) {
   const defaultNotifier: AlertNotifier = {
     notify (fires) {
       if (store.isSoundOn()) playAlertBeep()
+      void sendTelegramAlerts(fires.map(formatFireMessage))
       for (const fire of fires) {
         const message = formatFireMessage(fire)
         try {
           if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification('코인 차트 가격 알림', { body: message })
+            new Notification('코인 차트 알림', { body: message })
           }
         } catch {
           // 알림 생성이 막힌 환경
@@ -94,20 +99,28 @@ export function createAlertEngine (options: AlertEngineOptions) {
 
   const handleRows = (rows: HubRows): void => {
     if (subscribing || !leading || !elector.isLeader()) return
-    const hits: Array<{ id: string, price: number }> = []
+    const hits: Array<{ id: string, price: number, target: number }> = []
+    const at = now()
     for (const alert of store.list()) {
       if (alert.status !== 'active') continue
       const tick = rows[alert.symbolKey as MarketKey]
       const base = baselines.get(alert.id)
       if (!tick || !base || base.sig !== signature(alert)) continue
       if (!isValidAlertPrice(alert.symbolKey, tick.price)) continue
-      if (evaluateCross(base.prev, tick.price, alert.targetPrice, alert.direction)) {
-        hits.push({ id: alert.id, price: tick.price })
+      const target = alert.trendline ? trendlinePriceAt(alert.trendline, at) : alert.targetPrice
+      if (target === null) {
+        base.prev = undefined
+        continue
       }
-      base.prev = tick.price
+      // 추세선은 목표가가 움직이므로 (가격 - 선)의 부호 변화로 교차를 본다
+      const current = alert.trendline ? tick.price - target : tick.price
+      if (evaluateCross(base.prev, current, alert.trendline ? 0 : target, alert.direction)) {
+        hits.push({ id: alert.id, price: tick.price, target })
+      }
+      base.prev = current
     }
     if (hits.length === 0) return
-    const fired = store.recordFires(hits, now())
+    const fired = store.recordFires(hits, at)
     if (fired.length === 0) return
     notifier.notify(fired)
     listeners.forEach(listener => listener(fired))

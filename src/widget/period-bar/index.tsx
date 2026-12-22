@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Component, Show, createSignal, onMount, onCleanup } from 'solid-js'
+import { Component, Show, createSignal, onMount, onCleanup, For } from 'solid-js'
 
 import { SymbolInfo, Period } from '../../types'
 
@@ -42,6 +42,8 @@ export interface PeriodBarProps {
   onExtraSlotMount?: (el: HTMLElement) => void
 }
 
+const QUICK_PERIODS = ['15m', '1H', '4H', '1D']
+
 const PeriodBar: Component<PeriodBarProps> = props => {
   let ref: Node
 
@@ -65,6 +67,8 @@ const PeriodBar: Component<PeriodBarProps> = props => {
     document.removeEventListener('msfullscreenchange', fullScreenChange)
   })
 
+  const [expanded, setExpanded] = createSignal(false)
+
   return (
     <div
       ref={el => { ref = el }}
@@ -87,6 +91,29 @@ const PeriodBar: Component<PeriodBarProps> = props => {
           <span>{props.symbol.shortName ?? props.symbol.name ?? props.symbol.ticker}</span>
         </div>
       </Show>
+      {/* 좁은 화면 전용 자주 쓰는 주기. 데스크톱에서는 숨는다 */}
+      <For each={props.periods.filter(p => QUICK_PERIODS.includes(p.text) || p.text === props.period.text)}>
+        {p => (
+          <button
+            type="button"
+            class={`item quick-period ${p.text === props.period.text ? 'selected' : ''}`}
+            onClick={() => { props.onPeriodChange(p) }}>
+            {p.text}
+          </button>
+        )}
+      </For>
+      <button
+        type="button"
+        class="more-toggle"
+        aria-label="주기·도구 더보기"
+        aria-expanded={expanded()}
+        onClick={() => setExpanded(v => !v)}>
+        ⋯
+      </button>
+      <div
+        class="bar-group"
+        classList={{ expanded: expanded() }}
+        onClick={() => setExpanded(false)}>
       {
         props.periods.map(p => (
           <span
@@ -224,6 +251,7 @@ const PeriodBar: Component<PeriodBarProps> = props => {
         ref={el => { props.onExtraSlotMount?.(el) }}
         style={{ display: 'flex', 'align-items': 'center', 'margin-left': 'auto' }}
       />
+      </div>
     </div>
   )
 }

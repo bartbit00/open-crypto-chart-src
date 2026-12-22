@@ -67,6 +67,14 @@ import { toMarketKey } from './datafeed/marketKey'
 import { alertStore, inferDirection, isValidAlertPrice } from './alerts/alertStore'
 import { alertEngine, formatFireMessage } from './alerts/alertEngine'
 import { ALERT_LINE_GROUP, ALERT_LINE_NAME } from './extension/alertLine'
+import {
+  ChannelBound,
+  isChannelDrawing,
+  lineExtendOf,
+  linePointCount,
+  TrendlineSpec,
+  trendlinePriceAt
+} from './alerts/lineValue'
 import { UndoStack } from './storage/undoManager'
 import { createChartSession } from './chart/chartSession'
 import { formatBarCountdown, remainingBarMs } from './chart/barCountdown'
@@ -266,7 +274,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const key = toMarketKey(symbol())
     const precision = Math.max(0, Math.min(8, symbol().pricePrecision ?? 2))
     for (const alert of alertStore.list()) {
-      if (alert.status !== 'active' || alert.symbolKey !== key) continue
+      // 추세선 알람은 작도 자체가 화면의 선이다
+      if (alert.status !== 'active' || alert.symbolKey !== key || alert.kind !== 'price') continue
       widget.createOverlay({
         id: `oc_line_${alert.id}`,
         name: ALERT_LINE_NAME,
@@ -354,6 +363,15 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     drawingHub.publish(drawingChangeFor(props.storageKey, s, originId))
   }
 
+  const lineScale = () => yAxisType() === 'log' ? 'log' as const : 'linear' as const
+
+  const syncDrawingAlerts = (s: SymbolInfo, before: SavedDrawing[], after: SavedDrawing[]) => {
+    alertStore.syncDrawings(getDrawingStorageKey(props.storageKey, s), before, after, {
+      scale: lineScale(),
+      currentPrice: chartMatchesSymbol() ? lastPrice() : undefined
+    })
+  }
+
   /** 저장소를 통째로 덮지 않고, 이 패널이 바꾼 것만 병합해 다른 패널·탭의 작도를 지킨다 */
   const syncSavedSnapshot = (pushUndo = true): SavedDrawing[] => {
     if (!widget) return []
@@ -362,6 +380,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     if (preview()) return list
     const s = drawingSymbol()
     const { merged, written } = commitDrawingChanges(props.storageKey, s, syncedBase, list)
+    syncDrawingAlerts(s, syncedBase, merged)
     syncedBase = list
     if (pushUndo) undoStack.push(list)
     if (written) publishDrawings(s)
@@ -534,7 +553,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   /** 가져오기·전체 삭제·실행 취소처럼 목록을 명시적으로 바꿀 때 */
   const commitDrawingList = (list: SavedDrawing[]) => {
     const s = drawingSymbol()
-    saveDrawingsToStorage(props.storageKey, s, list)
+    const before = loadDrawingsFromStorage(props.storageKey, s)
+    if (saveDrawingsToStorage(props.storageKey, s, list)) syncDrawingAlerts(s, before, list)
     publishDrawings(s)
     applyDrawingsSnapshot(list, session.bars)
   }
@@ -817,6 +837,52 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     showToast(`[${symbol().shortName ?? symbol().ticker}] ${rounded} ${label} 알림 추가됨`)
   }
 
+  const addTrendlineAlert = (overlayId: string, channelBound?: ChannelBound) => {
+    if (preview()) {
+      showToast('미리보기 중인 작도에는 알람을 걸 수 없습니다')
+      return
+    }
+    if (!chartMatchesSymbol()) {
+      showToast('시세를 불러오는 중입니다. 잠시 후 다시 시도해 주세요')
+      return
+    }
+    const overlay = widget?.getOverlayById(overlayId)
+    if (!overlay) return
+    if (overlay.paneId && overlay.paneId !== 'candle_pane') {
+      showToast('보조지표 창의 선에는 가격 알람을 걸 수 없습니다')
+      return
+    }
+    persistDrawings()
+    const s = symbol()
+    const drawing = loadDrawingsFromStorage(props.storageKey, s).find(d => d.id === overlayId)
+    if (!drawing || drawing.points.length !== linePointCount(drawing.name)) {
+      showToast('마지막 봉 오른쪽에 찍은 점은 저장되지 않아 알람을 걸 수 없습니다. 점을 봉 위로 옮겨 주세요')
+      return
+    }
+    const points = drawing.points.map(p => ({ timestamp: p.rawTimestamp, value: p.value }))
+    const line: TrendlineSpec = {
+      drawingId: overlayId,
+      drawingKey: getDrawingStorageKey(props.storageKey, s),
+      drawingName: drawing.name,
+      points,
+      extend: lineExtendOf(drawing.name, points),
+      scale: lineScale(),
+      channelBound: isChannelDrawing(drawing.name) ? channelBound ?? 'upper' : undefined
+    }
+    const value = trendlinePriceAt(line, Date.now())
+    if (value === null || !isValidAlertPrice(toMarketKey(s), value)) {
+      showToast('지금 시각에는 선의 가격이 없습니다. 선분·왼쪽 반직선은 추세선(직선)이나 오른쪽 반직선으로 그려 주세요')
+      return
+    }
+    const direction = inferDirection(value, lastPrice())
+    if (!alertStore.addAlert({ symbol: s, direction, targetPrice: value, trendline: line })) return
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {})
+    }
+    const bound = line.channelBound === 'upper' ? '채널 상단' : line.channelBound === 'lower' ? '채널 하단' : '추세선'
+    showToast(`[${s.shortName ?? s.ticker}] ${bound} 알람 추가됨 (현재 선 가격 ${Number(value.toPrecision(8))})`)
+  }
+
   const duplicateOverlayById = (overlayId: string) => {
     const orig = widget?.getOverlayById(overlayId)
     if (!orig || !orig.points?.length) return
@@ -982,11 +1048,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const payload = shareReceive()?.payload ?? preview()?.payload
     if (!payload) return
     exitPreview()
+    const before = loadDrawingsFromStorage(props.storageKey, payload.symbol)
     const result = commitSharedDrawings(mode, props.storageKey, payload)
     if (!result.ok) {
       showToast(result.reason)
       return
     }
+    syncDrawingAlerts(payload.symbol, before, loadDrawingsFromStorage(props.storageKey, payload.symbol))
     setShareReceive(null)
     clearShareHash()
     publishDrawings(payload.symbol)
@@ -2210,6 +2278,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               }}
               onDuplicate={() => duplicateOverlayById(sel().id)}
               onDelete={() => deleteOverlayById(sel().id)}
+              onAddTrendlineAlert={bound => addTrendlineAlert(sel().id, bound)}
               onClose={() => setSelectedOverlay(null)}
             />
           )}
@@ -2263,6 +2332,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onClose={() => setContextMenu(prev => ({ ...prev, visible: false }))}
           onResetView={resetChartView}
           onAddPriceAlert={price => addAlertQuick(price, '우클릭 빠른 알림')}
+          onAddTrendlineAlert={addTrendlineAlert}
           onDrawHorizontalLine={(price, timestamp) => {
             createTrackedOverlay({
               name: 'horizontalStraightLine',

@@ -1,9 +1,11 @@
-import { Component, For, Show, createMemo, createSignal } from 'solid-js'
+import { Component, For, Show, createMemo, createSignal, onCleanup } from 'solid-js'
 import { alertStore, AlertDirection, AlertFireLog, AlertRepeat, AlertV2, isValidAlertPrice } from '../../alerts/alertStore'
+import { trendlinePriceAt } from '../../alerts/lineValue'
 import { exchangeOf, MarketExchange, toMarketKey } from '../../datafeed/marketKey'
 import { catalogKeyMap } from '../../datafeed/symbolCatalog'
 import { rankSymbols } from '../../search/symbolSearch'
 import { SymbolInfo } from '../../types'
+import TelegramSettings from './TelegramSettings'
 import { EXCHANGE_LABELS } from './WatchlistPanel'
 
 type Filter = 'active' | 'symbol' | 'history'
@@ -44,6 +46,9 @@ const AlertPanel: Component<AlertPanelProps> = props => {
   const [repeat, setRepeat] = createSignal<AlertRepeat>('once')
   const [note, setNote] = createSignal('')
   const [error, setError] = createSignal('')
+  const [now, setNow] = createSignal(Date.now())
+  const clock = setInterval(() => setNow(Date.now()), 2000)
+  onCleanup(() => clearInterval(clock))
 
   const formSymbol = createMemo(() => picked() ?? props.activeSymbol)
   const results = createMemo(() => query().trim() ? rankSymbols(query(), props.catalog).slice(0, 6) : [])
@@ -61,6 +66,19 @@ const AlertPanel: Component<AlertPanelProps> = props => {
     { ticker, exchange: symbolKey.slice(0, symbolKey.indexOf(':')) }
 
   const label = (symbolKey: string, ticker: string): string => symbolOf(symbolKey, ticker).shortName ?? ticker
+
+  const lineText = (alert: AlertV2): string => {
+    const value = trendlinePriceAt(alert.trendline!, now())
+    if (value === null) return '지금 시각에는 선 가격 없음'
+    const digits = symbolMap().get(alert.symbolKey as ReturnType<typeof toMarketKey>)?.pricePrecision
+    return `현재 선 가격 ${value.toLocaleString(undefined, { maximumFractionDigits: digits ?? (Math.abs(value) >= 1 ? 4 : 8) })}`
+  }
+
+  const lineKind = (alert: AlertV2): string => {
+    const line = alert.trendline!
+    const bound = line.channelBound === 'upper' ? '채널 상단' : line.channelBound === 'lower' ? '채널 하단' : '추세선'
+    return `${bound}${line.scale === 'log' ? ' · 로그' : ''}`
+  }
 
   const requestPermission = () => {
     if (typeof Notification === 'undefined') return
@@ -98,6 +116,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
           </button>
         </div>
         <div class="al-limit">브라우저 창이 열려 있을 때만 울립니다 · 탭 절전 해제 권장</div>
+        <TelegramSettings />
       </div>
 
       <form class="al-form" onSubmit={submit}>
@@ -163,7 +182,14 @@ const AlertPanel: Component<AlertPanelProps> = props => {
                   {label(alert.symbolKey, alert.ticker)}
                 </button>
                 <span class="al-muted"> {EXCHANGE_LABELS[alert.exchange as MarketExchange]}</span>
-                <div>{DIRECTION_LABELS[alert.direction]} <b>{price(alert.targetPrice)}</b></div>
+                <div>
+                  <span class={`al-badge ${alert.kind}`}>{alert.kind === 'trendline' ? lineKind(alert) : '가격'}</span>
+                  {DIRECTION_LABELS[alert.direction]}{' '}
+                  <b>{alert.kind === 'trendline' ? lineText(alert) : price(alert.targetPrice)}</b>
+                </div>
+                <Show when={alert.detached}>
+                  <div class="al-detached">작도가 삭제되어 연결 해제 · 재개하면 마지막 좌표로 감시</div>
+                </Show>
                 <div class="al-muted">
                   {alert.repeat === 'every' ? '매번' : '한 번만'}
                   {STATUS_LABELS[alert.status] ? ` · ${STATUS_LABELS[alert.status]}` : ''}
@@ -191,7 +217,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
                     {label(fire.symbolKey, fire.ticker)}
                   </button>
                   <span class="al-muted"> {stamp(fire.firedAt)}</span>
-                  <div>목표 {price(fire.targetPrice)} · 발동가 {price(fire.triggerPrice)}</div>
+                  <div>{fire.kind === 'trendline' ? '선' : '목표'} {price(fire.targetPrice)} · 발동가 {price(fire.triggerPrice)}</div>
                   <Show when={fire.note}><div class="al-muted">{fire.note}</div></Show>
                 </div>
               </div>

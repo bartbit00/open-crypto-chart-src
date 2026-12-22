@@ -1,18 +1,28 @@
 import { exchangeOf, toMarketKey } from '../datafeed/marketKey'
+import type { SavedDrawing } from '../storage/drawingStorage'
 import { PriceAlertItem, SymbolInfo } from '../types'
+import { lineExtendOf, linePointCount, LinePoint, LineScale, TrendlineSpec, trendlinePriceAt } from './lineValue'
 
 export type AlertDirection = 'cross_up' | 'cross_down' | 'cross_any'
 export type AlertRepeat = 'once' | 'every'
 export type AlertStatus = 'active' | 'triggered' | 'paused'
+export type AlertKind = 'price' | 'trendline'
 
 export interface AlertV2 {
   id: string
   symbolKey: string // MarketKey: 'BINANCE_PERP:BTCUSDT' 등
   ticker: string
   exchange: string
-  kind: 'price' // 추후 'trendline' | 'indicator' 확장 대비
+  /** 저장 데이터에 없으면 'price'. 읽을 때 채운다 */
+  kind: AlertKind
   direction: AlertDirection
+  /** 추세선 알람은 등록·수정 시점의 선 값이다. 판정에는 trendline으로 매번 다시 계산한 값을 쓴다 */
   targetPrice: number
+  trendline?: TrendlineSpec
+  /** 연결된 작도가 지워진 상태 */
+  detached?: boolean
+  /** 작도가 되살아나면(실행 취소) 다시 켤지 */
+  resumeOnRelink?: boolean
   repeat: AlertRepeat
   cooldownSec: number
   status: AlertStatus
@@ -30,6 +40,7 @@ export interface AlertFireLog {
   targetPrice: number
   triggerPrice: number
   direction: AlertDirection
+  kind?: AlertKind
   note?: string
   firedAt: number
 }
@@ -48,6 +59,14 @@ export interface NewAlert {
   repeat?: AlertRepeat
   cooldownSec?: number
   note?: string
+  /** 있으면 추세선 알람이다 */
+  trendline?: TrendlineSpec
+}
+
+export interface DrawingSyncOptions {
+  /** 점을 옮겼을 때 다시 읽는 화면의 가격 축 */
+  scale: LineScale
+  currentPrice?: number
 }
 
 export const ALERTS_KEY = 'oc:alerts:v2'
@@ -66,9 +85,22 @@ export function isValidAlertPrice (symbolKey: string, price: number): boolean {
   return Number.isFinite(price) && (price > 0 || symbolKey.startsWith('SYNTHETIC:'))
 }
 
+function isTrendlineSpec (t: any): t is TrendlineSpec {
+  return typeof t?.drawingId === 'string' && typeof t.drawingKey === 'string' && typeof t.drawingName === 'string' &&
+    Array.isArray(t.points) && t.points.length >= 2 &&
+    t.points.every((p: any) => Number.isFinite(p?.timestamp) && Number.isFinite(p?.value)) &&
+    (t.extend === 'none' || t.extend === 'right' || t.extend === 'both') &&
+    (t.scale === 'linear' || t.scale === 'log') &&
+    (t.channelBound === undefined || t.channelBound === 'upper' || t.channelBound === 'lower')
+}
+
+const isKind = (a: any): boolean =>
+  a.kind === undefined || a.kind === 'price' || (a.kind === 'trendline' && isTrendlineSpec(a.trendline))
+
+/** kind가 없는 기존 데이터도 받는다 */
 export function isAlertV2 (a: any): a is AlertV2 {
   return typeof a?.id === 'string' && typeof a.symbolKey === 'string' && typeof a.ticker === 'string' &&
-    typeof a.exchange === 'string' && a.kind === 'price' && DIRECTIONS.includes(a.direction) &&
+    typeof a.exchange === 'string' && isKind(a) && DIRECTIONS.includes(a.direction) &&
     Number.isFinite(a.targetPrice) && (a.repeat === 'once' || a.repeat === 'every') &&
     Number.isFinite(a.cooldownSec) && STATUSES.includes(a.status) && Number.isFinite(a.createdAt)
 }
@@ -117,8 +149,30 @@ function parseData (raw: string | null): AlertData {
   return {
     version: 2,
     migrated: Array.isArray(parsed?.migrated) ? parsed.migrated : [],
-    alerts: Array.isArray(parsed?.alerts) ? parsed.alerts.filter(isAlertV2) : []
+    alerts: Array.isArray(parsed?.alerts)
+      ? parsed.alerts.filter(isAlertV2).map((a: AlertV2) => a.kind ? a : { ...a, kind: 'price' as const })
+      : []
   }
+}
+
+const samePoints = (a: LinePoint[], b: SavedDrawing['points']): boolean =>
+  a.length === b.length && a.every((p, i) => p.timestamp === b[i].rawTimestamp && p.value === b[i].value)
+
+/** 저장된 작도의 좌표를 알람에 옮긴다. 점이 모자란 작도(미래 영역의 점은 저장되지 않는다)는 이전 좌표를 지킨다 */
+function followDrawing (alert: AlertV2, drawing: SavedDrawing, options: DrawingSyncOptions, at: number): AlertV2 {
+  const line = alert.trendline!
+  if (samePoints(line.points, drawing.points) || drawing.points.length !== linePointCount(drawing.name)) return alert
+  const points = drawing.points.map(p => ({ timestamp: p.rawTimestamp, value: p.value }))
+  const trendline: TrendlineSpec = { ...line, points, extend: lineExtendOf(drawing.name, points), scale: options.scale }
+  const before = trendlinePriceAt(line, at)
+  const after = trendlinePriceAt(trendline, at)
+  let direction = alert.direction
+  const current = options.currentPrice
+  if (direction !== 'cross_any' && before !== null && after !== null && current !== undefined &&
+    (before - current) * (after - current) < 0) {
+    direction = inferDirection(after, current)
+  }
+  return { ...alert, trendline, direction, targetPrice: after ?? alert.targetPrice }
 }
 
 const normalizePrefix = (prefix?: string): string => prefix?.trim() || 'open-crypto-chart'
@@ -303,6 +357,7 @@ export function createAlertStore (options: AlertStoreOptions = {}) {
     addAlert (input: NewAlert): AlertV2 | null {
       const symbolKey = toMarketKey(input.symbol)
       if (!isValidAlertPrice(symbolKey, input.targetPrice)) return null
+      if (input.trendline && !isTrendlineSpec(input.trendline)) return null
       const repeat = input.repeat ?? 'once'
       const createdAt = now()
       const alert: AlertV2 = {
@@ -310,9 +365,10 @@ export function createAlertStore (options: AlertStoreOptions = {}) {
         symbolKey,
         ticker: input.symbol.ticker,
         exchange: exchangeOf(input.symbol),
-        kind: 'price',
+        kind: input.trendline ? 'trendline' : 'price',
         direction: input.direction,
         targetPrice: input.targetPrice,
+        trendline: input.trendline,
         repeat,
         cooldownSec: input.cooldownSec ?? (repeat === 'every' ? DEFAULT_EVERY_COOLDOWN_SEC : 0),
         status: 'active',
@@ -329,17 +385,19 @@ export function createAlertStore (options: AlertStoreOptions = {}) {
     },
 
     toggleAlert (id: string): void {
-      update(id, a => a.status === 'triggered' ? null : { ...a, status: a.status === 'active' ? 'paused' : 'active' })
+      update(id, a => a.status === 'triggered'
+        ? null
+        : { ...a, status: a.status === 'active' ? 'paused' : 'active', resumeOnRelink: undefined })
     },
 
     rearmAlert (id: string): void {
-      update(id, a => ({ ...a, status: 'active', triggeredAt: undefined, lastFiredAt: undefined }))
+      update(id, a => ({ ...a, status: 'active', triggeredAt: undefined, lastFiredAt: undefined, resumeOnRelink: undefined }))
     },
 
     /** currentPrice를 주면, 현재가 너머로 옮긴 단방향 알람은 방향도 함께 뒤집는다 */
     updateAlertPrice (id: string, price: number, currentPrice?: number): boolean {
       return update(id, a => {
-        if (!isValidAlertPrice(a.symbolKey, price) || price === a.targetPrice) return null
+        if (a.kind !== 'price' || !isValidAlertPrice(a.symbolKey, price) || price === a.targetPrice) return null
         let direction = a.direction
         if (direction !== 'cross_any' && currentPrice !== undefined && Number.isFinite(currentPrice) &&
           (a.targetPrice - currentPrice) * (price - currentPrice) < 0) {
@@ -349,9 +407,40 @@ export function createAlertStore (options: AlertStoreOptions = {}) {
       })
     },
 
+    /**
+     * 작도 저장 전후를 비교해 연결된 추세선 알람을 맞춘다.
+     * before에 있던 작도가 사라지면 연결을 끊고 정지하며, 되살아나면 다시 잇는다.
+     */
+    syncDrawings (drawingKey: string, before: SavedDrawing[], after: SavedDrawing[], options: DrawingSyncOptions): void {
+      const had = new Set(before.map(d => d.id))
+      const current = new Map(after.map(d => [d.id, d]))
+      let changed = false
+      const alerts = read().alerts.map(alert => {
+        if (alert.trendline?.drawingKey !== drawingKey) return alert
+        const drawing = current.get(alert.trendline.drawingId)
+        let next = alert
+        if (!drawing) {
+          if (!alert.detached && had.has(alert.trendline.drawingId)) {
+            const active = alert.status === 'active'
+            next = { ...alert, detached: true, resumeOnRelink: active, status: active ? 'paused' : alert.status }
+          }
+        } else {
+          if (alert.detached) {
+            const resume = alert.resumeOnRelink && alert.status === 'paused'
+            next = { ...alert, detached: undefined, resumeOnRelink: undefined, status: resume ? 'active' : alert.status }
+          }
+          next = followDrawing(next, drawing, options, now())
+        }
+        if (next !== alert) changed = true
+        return next
+      })
+      if (changed) commit(alerts)
+    },
+
     /** 저장소의 최신 상태에서 아직 울릴 수 있는 것만 기록한다 */
-    recordFires (hits: Array<{ id: string, price: number }>, at: number = now()): AlertFireLog[] {
+    recordFires (hits: Array<{ id: string, price: number, target?: number }>, at: number = now()): AlertFireLog[] {
       const prices = new Map(hits.map(h => [h.id, h.price]))
+      const targets = new Map(hits.map(h => [h.id, h.target]))
       const logs: AlertFireLog[] = []
       const alerts = read().alerts.map(a => {
         const price = prices.get(a.id)
@@ -362,9 +451,10 @@ export function createAlertStore (options: AlertStoreOptions = {}) {
           alertId: a.id,
           symbolKey: a.symbolKey,
           ticker: a.ticker,
-          targetPrice: a.targetPrice,
+          targetPrice: targets.get(a.id) ?? a.targetPrice,
           triggerPrice: price,
           direction: a.direction,
+          kind: a.kind,
           note: a.note,
           firedAt: at
         })

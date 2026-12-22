@@ -7,6 +7,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  // left:50% 배치는 폭이 절반으로 줄어 버튼 글자가 꺾이므로 내용 폭을 쓴다
+  width: max-content;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  justify-content: center;
+  white-space: nowrap;
   padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid var(--klinecharts-pro-border-color);

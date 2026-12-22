@@ -169,6 +169,8 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal('')
   const [copied, setCopied] = createSignal(false)
+  /** 좁은 화면에서 보조 도구를 펼쳤는지. 데스크톱은 항상 다 보인다 */
+  const [tools, setTools] = createSignal(false)
   let body: HTMLDivElement | undefined
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -301,7 +303,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
         </For>
       </div>
 
-      <div class="sc-bar">
+      <div class="sc-bar sc-toolbar" classList={{ expanded: tools() }}>
         <input
           type="search"
           class="sc-search"
@@ -341,8 +343,11 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
         >
           조건 필터{activeFilters() ? ` (${activeFilters()})` : ''} {session.filterOpen() ? '▲' : '▼'}
         </button>
+        <button type="button" class="sc-chip sc-tools-toggle" aria-expanded={tools()} onClick={() => setTools(v => !v)}>
+          보기 옵션 {tools() ? '▲' : '▼'}
+        </button>
         <span class="sc-spacer" />
-        <span class="muted">기준 시각 {asOf()}</span>
+        <span class="muted sc-asof">기준 시각 {asOf()}</span>
         <button type="button" class="sc-chip" disabled={rows().length === 0} onClick={() => exportScreenerCsv(rows())}>CSV</button>
         <button type="button" class="sc-chip" onClick={copyLink}>{copied() ? '복사했습니다' : '링크 복사'}</button>
         <button type="button" class="sc-chip" disabled={loading()} onClick={() => load(true)}>{loading() ? '불러오는 중' : '새로고침'}</button>
