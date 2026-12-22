@@ -1,4 +1,5 @@
 import { Component, For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js'
+import { tradfiGroupOf, TradfiGroup, TRADFI_GROUPS } from '../../search/tradfiGroups'
 import { applyScreenerQuery, DEFAULT_QUERY, exportScreenerCsv } from '../../screener/filter'
 import { miniBarsLoader, MiniBar } from '../../screener/miniBarsLoader'
 import { applyPreset, findPreset, SCREENER_PRESETS } from '../../screener/presets'
@@ -175,6 +176,17 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
   const rows = createMemo(() => applyScreenerQuery(session.data()?.rows ?? [], query(), props.favoriteKeys))
+  const groupCounts = createMemo(() => {
+    const counts = new Map<TradfiGroup, number>()
+    if (query().assetClass !== 'tradfi') return counts
+    const list = applyScreenerQuery(session.data()?.rows ?? [], { ...query(), tradfiGroup: undefined }, props.favoriteKeys)
+    counts.set('all', list.length)
+    for (const row of list) {
+      const id = tradfiGroupOf(row.symbol)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return counts
+  })
   const pageSize = createMemo(() => {
     if (query().viewMode === 'table') return TABLE_PAGE_SIZE
     const [cols, lines] = GRID_SHAPES[query().gridSize]
@@ -333,7 +345,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
         <div class="sc-group" role="group" aria-label="자산">
           <For each={[['all', '전체'], ['crypto', '코인'], ['tradfi', 'TradFi']] as Array<[ScreenerAssetFilter, string]>}>
             {([id, text]) => (
-              <button type="button" classList={{ active: query().assetClass === id }} onClick={() => setFilter({ assetClass: id })}>{text}</button>
+              <button type="button" classList={{ active: query().assetClass === id }} onClick={() => setFilter({ assetClass: id, tradfiGroup: undefined })}>{text}</button>
             )}
           </For>
         </div>
@@ -359,6 +371,25 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
         <button type="button" class="sc-chip" onClick={copyLink}>{copied() ? '복사했습니다' : '링크 복사'}</button>
         <button type="button" class="sc-chip" disabled={loading()} onClick={() => load(true)}>{loading() ? '불러오는 중' : '새로고침'}</button>
       </div>
+
+      <Show when={query().assetClass === 'tradfi'}>
+        <div class="sc-bar sc-subgroups">
+          <div class="sc-group" role="group" aria-label="TradFi 분류">
+            <For each={TRADFI_GROUPS}>
+              {item => (
+                <button
+                  type="button"
+                  classList={{ active: (query().tradfiGroup ?? 'all') === item.id }}
+                  aria-pressed={(query().tradfiGroup ?? 'all') === item.id}
+                  onClick={() => setView({ tradfiGroup: item.id === 'all' ? undefined : item.id })}
+                >
+                  {item.label} <span class="muted">{groupCounts().get(item.id) ?? 0}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
 
       <Show when={session.filterOpen()}>
         <div class="sc-bar sc-filters">

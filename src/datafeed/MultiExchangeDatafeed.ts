@@ -15,6 +15,7 @@ import type { ExchangeQuote } from './exchanges/types'
 import { fetchUpbitJson, fetchUpbitKlines, UPBIT_REST } from './exchanges/upbit'
 import { getCatalogSymbols } from './symbolCatalog'
 import { rankSymbols, SearchCategory } from '../search/symbolSearch'
+import { matchesTradfiGroup, TradfiGroup } from '../search/tradfiGroups'
 
 export { sortAndDedupeBars, toBinanceInterval, toBybitInterval, toOkxBar } from './exchanges/shared'
 
@@ -344,7 +345,9 @@ export default class MultiExchangeDatafeed implements Datafeed {
 
   async searchSymbols (search?: string, options: SymbolSearchOptions = {}): Promise<SymbolInfo[]> {
     const all = await getCatalogSymbols()
-    return rankSymbols(search ?? '', all, { category: options.category as SearchCategory | undefined }).slice(0, 60)
+    // 서브그룹은 60개로 자르기 전에 거른다
+    const pool = all.filter(s => matchesTradfiGroup(s, options.tradfiGroup as TradfiGroup | undefined))
+    return rankSymbols(search ?? '', pool, { category: options.category as SearchCategory | undefined }).slice(0, 60)
   }
 
   private async _fetchSyntheticKlines (symbol: SymbolInfo, period: Period, from: number, to: number, priority = 1): Promise<ExtendedKLineData[]> {

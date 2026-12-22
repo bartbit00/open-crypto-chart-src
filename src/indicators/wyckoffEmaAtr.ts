@@ -115,8 +115,8 @@ const wyckoffStruct: IndicatorTemplate<WyckoffStructRow> = {
   styles: {
     lines: [
       { color: '#f59e0b', size: 2, style: 'solid' as LineType, smooth: false, dashedValue: [2, 2] },
-      { color: 'rgba(245, 158, 11, 0.4)', size: 1, style: 'dashed' as LineType, smooth: false, dashedValue: [4, 4] },
-      { color: 'rgba(245, 158, 11, 0.4)', size: 1, style: 'dashed' as LineType, smooth: false, dashedValue: [4, 4] }
+      { color: 'rgba(217, 119, 6, 0.7)', size: 1, style: 'dashed' as LineType, smooth: false, dashedValue: [4, 4] },
+      { color: 'rgba(217, 119, 6, 0.7)', size: 1, style: 'dashed' as LineType, smooth: false, dashedValue: [4, 4] }
     ]
   },
   calc: (dataList, indicator) => {

@@ -1,4 +1,5 @@
 import { getExchangeAdapter, screenerExchanges } from '../datafeed/exchanges'
+import { TRADFI_GROUPS } from '../search/tradfiGroups'
 import { DEFAULT_QUERY } from './filter'
 import { applyPreset, findPreset } from './presets'
 import { ScreenerExchange, ScreenerQuery } from './types'
@@ -22,10 +23,11 @@ const NUMBERS: Array<[string, NumberKey, number]> = [
   ['minOi', 'minOiUsd', 1e6], ['maxOi', 'maxOiUsd', 1e6]
 ]
 
-type ChoiceKey = 'assetClass' | 'sortBy' | 'sortDir' | 'viewMode' | 'gridSize' | 'gridTf'
+type ChoiceKey = 'assetClass' | 'tradfiGroup' | 'sortBy' | 'sortDir' | 'viewMode' | 'gridSize' | 'gridTf'
 
 const CHOICES: Array<[string, ChoiceKey, string[]]> = [
   ['asset', 'assetClass', ['all', 'crypto', 'tradfi']],
+  ['tg', 'tradfiGroup', TRADFI_GROUPS.map(g => g.id).filter(id => id !== 'all')],
   ['sort', 'sortBy', ['quoteVolume24h', 'change24hPct', 'price', 'rangePos24h', 'fundingRatePct', 'openInterestUsd']],
   ['dir', 'sortDir', ['desc', 'asc']],
   ['view', 'viewMode', ['table', 'grid']],
@@ -48,7 +50,7 @@ export function serializeScreenerQuery (query: ScreenerQuery): string {
     if (value !== base[key]) params.set(name, value === null ? '' : String(value / unit))
   }
   for (const [name, key] of CHOICES) {
-    if (query[key] !== base[key]) params.set(name, query[key])
+    if (query[key] !== base[key] && query[key] !== undefined) params.set(name, query[key]!)
   }
   if (query.onlyFavorites !== base.onlyFavorites) params.set('fav', query.onlyFavorites ? '1' : '0')
   if (query.showEma !== base.showEma) params.set('ema', query.showEma ? '1' : '0')

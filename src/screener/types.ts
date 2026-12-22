@@ -1,4 +1,5 @@
 import { MarketExchange, MarketKey } from '../datafeed/marketKey'
+import type { TradfiSubgroup } from '../search/tradfiGroups'
 import { SymbolInfo } from '../types'
 
 /** 어댑터에 screener가 있는 거래소 */
@@ -47,6 +48,8 @@ export interface ScreenerQuery {
   /** 빈 배열 = 전체 */
   exchanges: ScreenerExchange[]
   assetClass: ScreenerAssetFilter
+  /** 없으면 전체. assetClass가 tradfi일 때만 적용한다 */
+  tradfiGroup?: TradfiSubgroup
   minVolUsd: number | null
   maxVolUsd: number | null
   minChangePct: number | null

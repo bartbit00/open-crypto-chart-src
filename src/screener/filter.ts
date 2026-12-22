@@ -1,4 +1,5 @@
 import { rankSymbols } from '../search/symbolSearch'
+import { matchesTradfiGroup } from '../search/tradfiGroups'
 import { ScreenerQuery, ScreenerRow } from './types'
 
 export const DEFAULT_QUERY: ScreenerQuery = {
@@ -44,6 +45,7 @@ export function applyScreenerQuery (
     (!matched || matched.has(r.symbol)) &&
     (query.exchanges.length === 0 || (query.exchanges as string[]).includes(r.exchange)) &&
     (query.assetClass === 'all' || r.assetClass === query.assetClass) &&
+    (query.assetClass !== 'tradfi' || matchesTradfiGroup(r.symbol, query.tradfiGroup)) &&
     (!query.onlyFavorites || favorites.has(r.marketKey)) &&
     inRange(r.quoteVolume24h, query.minVolUsd, query.maxVolUsd) &&
     inRange(r.change24hPct, query.minChangePct, query.maxChangePct) &&

@@ -1,5 +1,6 @@
 import { SymbolInfo } from '../types'
-import { ALIASES_KO } from '../search/aliases.ko'
+import { ALIASES_KO, TRADFI_ALIASES_KO } from '../search/aliases.ko'
+import { tradfiBaseOf } from '../search/tradfiGroups'
 import { DEFAULT_CRYPTO_SYMBOLS } from './defaultSymbols'
 import { getExchangeAdapter, listExchangeAdapters } from './exchanges'
 import { baseAssetOf, makeSymbol } from './exchanges/shared'
@@ -227,11 +228,12 @@ export function subscribeCatalog (listener: (symbols: SymbolInfo[]) => void): ()
 
 /** 별칭 사전을 포함한 검색 대상 이름 */
 export function koreanNamesOf (symbol: SymbolInfo): string[] {
-  const base = baseAssetOf(symbol)
+  const tradfi = symbol.assetClass === 'tradfi' || symbol.isPerpTradfi === true
+  const base = tradfi ? tradfiBaseOf(symbol) : baseAssetOf(symbol)
   return [
     ...(symbol.koName ? [symbol.koName] : []),
     ...(symbol.aliases ?? []),
-    ...(ALIASES_KO[base] ?? ALIASES_KO[base.replace(/^1(000)+/, '')] ?? [])
+    ...((tradfi ? TRADFI_ALIASES_KO[base] : undefined) ?? ALIASES_KO[base] ?? ALIASES_KO[base.replace(/^1(000)+/, '')] ?? [])
   ]
 }
 

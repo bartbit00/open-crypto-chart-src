@@ -22,6 +22,7 @@ import { SymbolInfo, Datafeed, FavoriteControls } from '../../types'
 import { exchangeLabel, getExchangeAdapter } from '../../datafeed/exchanges'
 import { exchangeOf, toMarketKey } from '../../datafeed/marketKey'
 import { isTradfi, matchesCategory, SearchCategory, SEARCH_CATEGORIES } from '../../search/symbolSearch'
+import { matchesTradfiGroup, TradfiGroup, TRADFI_GROUPS } from '../../search/tradfiGroups'
 
 const badgeOf = (symbol: SymbolInfo): string => {
   const exchange = exchangeOf(symbol)
@@ -43,12 +44,14 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
 
   const [category, setCategory] = createSignal<SearchCategory>('all')
 
+  const [group, setGroup] = createSignal<TradfiGroup>('all')
+
   const [symbolList] = createResource(
-    () => ({ query: value(), category: category() }),
+    () => ({ query: value(), category: category(), group: category() === 'tradfi' ? group() : 'all' as TradfiGroup }),
     async source => {
-      const items = await props.datafeed.searchSymbols(source.query, { category: source.category })
+      const items = await props.datafeed.searchSymbols(source.query, { category: source.category, tradfiGroup: source.group })
       // 분류를 모르는 외부 datafeed를 위해 한 번 더 거른다
-      return items.filter(s => matchesCategory(s, source.category))
+      return items.filter(s => matchesCategory(s, source.category) && matchesTradfiGroup(s, source.group))
     }
   )
 
@@ -110,6 +113,17 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
           )}
         </For>
       </div>
+      <Show when={category() === 'tradfi'}>
+        <div class="klinecharts-pro-symbol-search-modal-chips sub" role="group" aria-label="TradFi 분류">
+          <For each={TRADFI_GROUPS}>
+            {chip => (
+              <button type="button" class={group() === chip.id ? 'active' : ''} aria-pressed={group() === chip.id} onClick={() => setGroup(chip.id)}>
+                {chip.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <List
         class="klinecharts-pro-symbol-search-modal-list"
         loading={symbolList.loading}

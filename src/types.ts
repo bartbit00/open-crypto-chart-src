@@ -39,6 +39,8 @@ export interface SymbolInfo {
 
 export interface SymbolSearchOptions {
   category?: string
+  /** TradFi 서브그룹 (`us_stock`, `kr_asia`, `index_etf`, `commodity`, `fx`). 없거나 `all`이면 전체 */
+  tradfiGroup?: string
 }
 
 export interface FavoriteControls {
