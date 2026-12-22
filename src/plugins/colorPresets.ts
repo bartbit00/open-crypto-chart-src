@@ -28,6 +28,7 @@ export function buildColorStyles (preset: ColorPreset): any {
       priceMark: { last: { upColor: up, downColor: down } }
     },
     indicator: {
+      ohlc: { upColor: up, downColor: down, noChangeColor: '#888888' },
       bars: [{
         style: 'fill',
         borderStyle: 'solid',

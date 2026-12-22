@@ -155,5 +155,14 @@
   "restore_default": "기본값 복원",
   "referral_calc": "페이백·수수료",
   "export_drawings": "작도 저장",
-  "import_drawings": "작도 불러오기"
+  "import_drawings": "작도 불러오기",
+  "trend_channel_indicator": "추세·채널 지표",
+  "indicator_template": "지표 묶음",
+  "indicator_template_name": "묶음 이름",
+  "indicator_template_error": "이름을 입력해 주세요. 묶음은 10개까지 저장합니다",
+  "apply": "적용",
+  "delete": "삭제",
+  "compare": "비교",
+  "compare_remove": "비교 해제",
+  "bar_close_in": "봉 마감까지"
 }

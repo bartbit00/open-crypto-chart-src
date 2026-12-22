@@ -13,6 +13,7 @@
  */
 
 import { batch, createSignal, createEffect, onMount, Show, onCleanup, startTransition, untrack, Component } from 'solid-js'
+import { Portal } from 'solid-js/web'
 
 import {
   init, dispose, utils, Nullable, Chart, OverlayMode, OverlayCreate, Styles,
@@ -30,6 +31,7 @@ import {
 } from './widget'
 
 import { translateTimezone } from './widget/timezone-modal/data'
+import i18n from './i18n'
 import { registerCustomIndicators } from './indicators'
 import { periodToMinutes } from './indicators/context'
 import { registerOverlayBarsProvider } from './extension/advancedDrawings'
@@ -67,6 +69,10 @@ import { alertEngine, formatFireMessage } from './alerts/alertEngine'
 import { ALERT_LINE_GROUP, ALERT_LINE_NAME } from './extension/alertLine'
 import { UndoStack } from './storage/undoManager'
 import { createChartSession } from './chart/chartSession'
+import { formatBarCountdown, remainingBarMs } from './chart/barCountdown'
+import { CompareBadge, createCompareController } from './chart/compareController'
+import CompareBadges from './plugins/compareBadges'
+import { getIndicatorPlugin } from './plugins/indicatorPlugin'
 import { periodToMs } from './datafeed/MultiExchangeDatafeed'
 import {
   SavedDrawing,
@@ -106,6 +112,7 @@ function createIndicator (
   paneOptions?: PaneOptions,
   extendData?: any
 ): Nullable<string> {
+  const ownTooltip = getIndicatorPlugin(indicatorName)?.template.createTooltipDataSource
   if (indicatorName === 'VOL') {
     paneOptions = { gap: { bottom: 2 }, ...paneOptions }
   }
@@ -113,7 +120,8 @@ function createIndicator (
     name: indicatorName,
     extendData,
     // @ts-expect-error
-    createTooltipDataSource: ({ indicator, defaultStyles }) => {
+    createTooltipDataSource: (params) => {
+      const { indicator, defaultStyles } = params
       const icons = []
       if (indicator.visible) {
         icons.push(defaultStyles.tooltip.icons[1])
@@ -124,7 +132,7 @@ function createIndicator (
         icons.push(defaultStyles.tooltip.icons[2])
         icons.push(defaultStyles.tooltip.icons[3])
       }
-      return { icons }
+      return { ...ownTooltip?.(params), icons }
     }
   }, isStack, paneOptions) ?? null
 }
@@ -215,6 +223,21 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [replayTime, setReplayTime] = createSignal<number | undefined>(undefined)
 
   const [toastMsg, setToastMsg] = createSignal('')
+  let countdownDom: HTMLElement | undefined
+  const [cornerHost, setCornerHost] = createSignal<HTMLElement | null>(null)
+  const [compareBadges, setCompareBadges] = createSignal<CompareBadge[]>([])
+  const [compareSearchVisible, setCompareSearchVisible] = createSignal(false)
+  let secondTimer: ReturnType<typeof setInterval> | null = null
+  let secondCount = 0
+  let compareFrame = 0
+
+  const compare = createCompareController({
+    datafeed: props.datafeed,
+    chart: () => widget,
+    period: () => period(),
+    mainSymbol: () => symbol(),
+    onChange: setCompareBadges
+  })
   const [yAxisType, setYAxisType] = createSignal<YAxisScaleType>('normal')
   const [gridVisible, setGridVisible] = createSignal(true)
   const [scrolledBack, setScrolledBack] = createSignal(false)
@@ -684,6 +707,51 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       setSubIndicators(nextSub)
       bumpIndicators()
     })
+  }
+
+  // ---- 봉 마감 카운트다운 · 비교 갱신 ----
+  const showCountdown = (text: string) => {
+    if (!countdownDom) return
+    countdownDom.textContent = text
+    countdownDom.title = i18n('bar_close_in', locale())
+    countdownDom.style.display = text ? 'block' : 'none'
+  }
+
+  const updateCountdown = () => {
+    const bar = session.isReady(session.generation) ? session.bars[session.bars.length - 1] : undefined
+    const left = bar && !replayActive() && !scrolledBack() ? remainingBarMs(bar.timestamp, period(), Date.now()) : null
+    showCountdown(left === null ? '' : formatBarCountdown(left, locale()))
+  }
+
+  const onSecond = () => {
+    updateCountdown()
+    secondCount += 1
+    if (secondCount % 10 === 0 && !replayActive()) compare.refresh()
+  }
+
+  // 탭이 가려진 동안에는 타이머를 멈춘다
+  const syncSecondTimer = () => {
+    if (document.hidden) {
+      if (secondTimer) clearInterval(secondTimer)
+      secondTimer = null
+    } else if (!secondTimer) {
+      secondTimer = setInterval(onSecond, 1000)
+      updateCountdown()
+    }
+  }
+
+  const scheduleCompareRange = () => {
+    if (compare.size === 0 || compareFrame) return
+    compareFrame = requestAnimationFrame(() => {
+      compareFrame = 0
+      if (!disposed) compare.rangeChanged()
+    })
+  }
+
+  const addCompare = async (target: SymbolInfo) => {
+    const result = await compare.add(target)
+    if (result === 'full') showToast('비교 종목은 3개까지 추가할 수 있습니다')
+    else if (result === 'duplicate') showToast('이미 차트에 있는 종목입니다')
   }
 
   // ---- 십자선 ----
@@ -1180,6 +1248,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     // 다른 모달이 열려 있으면 Esc 닫기만 허용
     const otherModalOpen =
       symbolSearchModalVisible() ||
+      compareSearchVisible() ||
       indicatorModalVisible() ||
       timezoneModalVisible() ||
       settingModalVisible() ||
@@ -1193,6 +1262,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       if (e.key === 'Escape') {
         e.preventDefault()
         setSymbolSearchModalVisible(false)
+        setCompareSearchVisible(false)
         setIndicatorModalVisible(false)
         setTimezoneModalVisible(false)
         setSettingModalVisible(false)
@@ -1490,6 +1560,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('hashchange', applyIncomingShareHash)
     applyIncomingShareHash()
+    document.addEventListener('visibilitychange', syncSecondTimer)
+    syncSecondTimer()
 
     alertStore.migrateV1(props.storageKey)
     if (props.referral?.telegramWebhookUrl) alertEngine.setWebhookUrl(props.referral.telegramWebhookUrl)
@@ -1565,6 +1637,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       priceUnitDom = document.createElement('span')
       priceUnitDom.className = 'klinecharts-pro-price-unit'
       priceUnitContainer?.appendChild(priceUnitDom)
+      countdownDom = document.createElement('span')
+      countdownDom.className = 'klinecharts-pro-countdown'
+      priceUnitContainer?.appendChild(countdownDom)
+
+      setCornerHost(widget.getDom('candle_pane', DomPosition.Main))
 
       widgetRef!.addEventListener('mouseleave', handleCrosshairLeave)
       widget.subscribeAction(ActionType.OnCrosshairChange, handleCrosshairMove)
@@ -1576,6 +1653,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     widget?.subscribeAction(ActionType.OnVisibleRangeChange, (data: any) => {
       if (!data || session.bars.length === 0) return
       setScrolledBack(typeof data.to === 'number' && data.to < session.bars.length - 3)
+      scheduleCompareRange()
     })
 
     const initialExtend = buildExtendData(symbol(), period())
@@ -1610,6 +1688,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             setReplayTotal(session.bars.length)
           } else {
             widget?.applyMoreData(older, older.length > 0)
+            compare.reload()
           }
         } finally {
           if (loadingMoreGen === gen) loadingMoreGen = -1
@@ -1662,6 +1741,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     stopAlerts.forEach(off => off())
     session.begin()
     stopReplayTimer()
+    document.removeEventListener('visibilitychange', syncSecondTimer)
+    if (secondTimer) clearInterval(secondTimer)
+    cancelAnimationFrame(compareFrame)
+    compare.dispose()
     drawingSubscriber.dispose()
     crosshairListeners.clear()
     window.removeEventListener('mouseup', releasePointer)
@@ -1702,6 +1785,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     resyncRetryAt = 0
     loading = true
     setLoadingVisible(true)
+    untrack(() => {
+      compare.reset()
+      showCountdown('')
+    })
     const get = async () => {
       try {
         const [from, to] = adjustFromTo(p, new Date().getTime(), 500)
@@ -1713,6 +1800,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         refreshIndicatorsContext(s, p)
         widget?.applyNewData(session.chartData(), kLineDataList.length > 0)
         restoreDrawingsForCurrentSymbol(session.bars)
+        compare.reload()
+        updateCountdown()
         props.datafeed.subscribe(s, p, data => { handleTick(gen, s, p, data) }, {
           onResync: () => { resync(gen, s, p) }
         })
@@ -1852,6 +1941,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   })
 
+  createEffect(() => {
+    replayActive()
+    scrolledBack()
+    locale()
+    untrack(updateCountdown)
+  })
+
   const referralEnabled = () => props.referral?.enabled !== false
 
   return (
@@ -1868,6 +1964,22 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           favorites={props.favorites}
           onSymbolSelected={s => { changeSymbol(s) }}
           onClose={() => { setSymbolSearchModalVisible(false) }}/>
+      </Show>
+      <Show when={compareSearchVisible()}>
+        <SymbolSearchModal
+          locale={locale()}
+          datafeed={props.datafeed}
+          favorites={props.favorites}
+          onSymbolSelected={s => { addCompare(s) }}
+          onClose={() => { setCompareSearchVisible(false) }}/>
+      </Show>
+      <Show when={cornerHost() && compareBadges().length > 0}>
+        <Portal mount={cornerHost()!}>
+          <CompareBadges
+            locale={locale()}
+            compares={compareBadges()}
+            onRemoveCompare={key => compare.remove(key)}/>
+        </Portal>
       </Show>
       <Show when={shortcutModalVisible()}>
         <ShortcutHelpModal onClose={() => setShortcutModalVisible(false)} />
@@ -1911,6 +2023,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           locale={locale()}
           mainIndicators={mainIndicators()}
           subIndicators={subIndicators()}
+          currentState={getIndicatorState}
+          onApplyTemplate={state => { applyIndicatorState(state) }}
           onClose={() => { setIndicatorModalVisible(false) }}
           onMainIndicatorChange={data => {
             const newMainIndicators = [...mainIndicators()]
@@ -2011,6 +2125,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         onExtraSlotMount={el => { props.toolbarExtraSlot?.(el) }}
         onMenuClick={toggleDrawingBar}
         onSymbolClick={() => openSymbolSearch('')}
+        onCompareClick={() => setCompareSearchVisible(true)}
         onPeriodChange={setPeriod}
         onIndicatorClick={() => { setIndicatorModalVisible((visible => !visible)) }}
         onTimezoneClick={() => { setTimezoneModalVisible((visible => !visible)) }}

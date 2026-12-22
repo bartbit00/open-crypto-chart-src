@@ -1,5 +1,6 @@
 import { MARKET_EXCHANGES, toMarketKey } from '../datafeed/marketKey'
-import { CUSTOM_COIN_INDICATORS, DERIVATIVE_SUB_INDICATORS } from '../indicators'
+import { CORE_INDICATORS, CUSTOM_COIN_INDICATORS, DERIVATIVE_SUB_INDICATORS } from '../indicators'
+import { getIndicatorPlugin } from './indicatorPlugin'
 import { getDrawingStorageKey, loadDrawingsFromStorage, SavedDrawing, saveDrawingsToStorage } from '../storage/drawingStorage'
 import { drawingSignature } from '../storage/drawingSync'
 import { decodeShareJson, SharedChartPayload, SHARE_MAX_BYTES, ShareSizeError } from './shareChartHelpers'
@@ -15,7 +16,7 @@ const BUILTIN_INDICATORS = [
 ]
 
 export const ALLOWED_INDICATORS: ReadonlySet<string> = new Set([
-  ...BUILTIN_INDICATORS, ...CUSTOM_COIN_INDICATORS, ...DERIVATIVE_SUB_INDICATORS
+  ...BUILTIN_INDICATORS, ...CUSTOM_COIN_INDICATORS, ...DERIVATIVE_SUB_INDICATORS, ...CORE_INDICATORS
 ])
 
 export const ALLOWED_OVERLAYS: ReadonlySet<string> = new Set([
@@ -97,7 +98,7 @@ function indicatorList (value: unknown): string[] {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.length > MAX_INDICATORS) fail('지표 목록이 올바르지 않습니다')
   const list = value as unknown[]
-  if (!list.every(name => typeof name === 'string' && ALLOWED_INDICATORS.has(name))) fail('등록되지 않은 지표가 있습니다')
+  if (!list.every(name => typeof name === 'string' && (ALLOWED_INDICATORS.has(name) || getIndicatorPlugin(name) !== undefined))) fail('등록되지 않은 지표가 있습니다')
   return Array.from(new Set(list as string[]))
 }
 

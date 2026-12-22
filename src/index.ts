@@ -20,6 +20,8 @@ import {
   CUSTOM_COIN_INDICATORS,
   DERIVATIVE_SUB_INDICATORS
 } from './indicators'
+import { registerIndicatorPlugin, listIndicatorPlugins } from './plugins/indicatorPlugin'
+import type { IndicatorPlugin, IndicatorSettingField } from './plugins/indicatorPlugin'
 
 import DefaultDatafeed from './DefaultDatafeed'
 import BinanceDatafeed from './datafeed/BinanceDatafeed'
@@ -81,6 +83,8 @@ export {
   DERIVATIVE_SUB_INDICATORS,
   KLineChartPro,
   registerCustomIndicators,
+  registerIndicatorPlugin,
+  listIndicatorPlugins,
   calculatePayback,
   calculateEventRealRoi,
   fetchLiveMarketSummary,
@@ -116,5 +120,7 @@ export type {
   CrosshairInput,
   ChartWorkspaceState,
   FxSnapshot,
-  LiveMarketSummary
+  LiveMarketSummary,
+  IndicatorPlugin,
+  IndicatorSettingField
 }

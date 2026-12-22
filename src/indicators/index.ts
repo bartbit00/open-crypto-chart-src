@@ -10,6 +10,8 @@ import {
   sessionVwapIndicator,
   vrvpIndicator
 } from './derivativesIndicators'
+import { registerCoreIndicators } from './core'
+import { compareIndicator } from './compareOverlay'
 
 export const CUSTOM_COIN_INDICATORS = [
   'SQZ4H_GUIDE',
@@ -36,7 +38,11 @@ export function registerCustomIndicators (): void {
   registerIndicator(cvdSubIndicator)
   registerIndicator(oiHistIndicator)
   registerIndicator(fundingHistIndicator)
+  registerIndicator(compareIndicator)
+  registerCoreIndicators()
 }
+
+export { CORE_INDICATORS } from './core'
 
 export {
   sqz4hGuide,

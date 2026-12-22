@@ -1,4 +1,4 @@
-import { ExtendedKLineData } from '../types'
+import { ExtendedKLineData, Period } from '../types'
 
 export type BarUpdateKind = 'replace-last' | 'append' | 'ignore-stale' | 'require-backfill'
 
@@ -100,5 +100,18 @@ export function rollLiveBar (lastBar: ExtendedKLineData, tick: LiveTick, stepMs:
     low: price,
     close: price,
     volume
+  }
+}
+
+export function periodToMs (period: Period): number {
+  const m = period.multiplier
+  switch (period.timespan) {
+    case 'minute': return m * 60 * 1000
+    case 'hour': return m * 60 * 60 * 1000
+    case 'day': return m * 24 * 60 * 60 * 1000
+    case 'week': return m * 7 * 24 * 60 * 60 * 1000
+    case 'month': return m * 30 * 24 * 60 * 60 * 1000
+    case 'year': return m * 365 * 24 * 60 * 60 * 1000
+    default: return 15 * 60 * 1000
   }
 }

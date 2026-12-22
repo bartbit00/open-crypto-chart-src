@@ -155,5 +155,14 @@
   "log": "Log",
   "reverse_coordinate": "Reverse Coordinate",
   "grid_show": "Show Grids",
-  "restore_default": "Restore Defaults"
+  "restore_default": "Restore Defaults",
+  "trend_channel_indicator": "Trend & Channel",
+  "indicator_template": "Indicator Templates",
+  "indicator_template_name": "Template name",
+  "indicator_template_error": "Enter a name. Up to 10 templates can be saved",
+  "apply": "Apply",
+  "delete": "Delete",
+  "compare": "Compare",
+  "compare_remove": "Remove comparison",
+  "bar_close_in": "Bar closes in"
 }

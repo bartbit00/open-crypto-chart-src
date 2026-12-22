@@ -22,4 +22,38 @@
       color: var(--klinecharts-pro-primary-color);
     }
   }
+  .template-form, .template-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .template-row span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .template-form input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--klinecharts-pro-border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--klinecharts-pro-text-color);
+  }
+  .template-form button, .template-row button {
+    padding: 3px 10px;
+    border: 1px solid var(--klinecharts-pro-border-color);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--klinecharts-pro-text-color);
+    cursor: pointer;
+  }
+  .template-error {
+    color: var(--oc-down, #EF4444);
+    font-size: 12px;
+  }
 }

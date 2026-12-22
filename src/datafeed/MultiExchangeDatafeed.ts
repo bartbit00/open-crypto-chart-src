@@ -1,5 +1,5 @@
 import { Datafeed, DatafeedSubscribeCallback, ExtendedKLineData, Period, SubscribeOptions, SymbolInfo, SymbolSearchOptions } from '../types'
-import { aggregateBars, LiveTick, mergeBars, rollLiveBar } from './barMath'
+import { aggregateBars, LiveTick, mergeBars, periodToMs, rollLiveBar } from './barMath'
 import { exchangeOf, MarketExchange, MarketKey, normalizeTicker, toMarketKey } from './marketKey'
 import { getMarketCapability, MARKET_CAPABILITIES, UPBIT_CANDLE_UNITS, upbitCandleUnit } from './marketCapabilities'
 import { RateLimitError, upbitQueue } from './net/rateLimitedQueue'
@@ -100,7 +100,7 @@ export function getCachedFundingHistory (symbol: Pick<SymbolInfo, 'exchange' | '
   return fundingCache.get(toMarketKey(symbol))?.data ?? []
 }
 
-export { DEFAULT_CRYPTO_SYMBOLS }
+export { DEFAULT_CRYPTO_SYMBOLS, periodToMs }
 
 export function toBinanceInterval (period: Period): string {
   const m = period.multiplier
@@ -147,19 +147,6 @@ export function toOkxBar (period: Period): string {
     case 'week': return `${m}W`
     case 'month': return `${m}M`
     default: return '15m'
-  }
-}
-
-export function periodToMs (period: Period): number {
-  const m = period.multiplier
-  switch (period.timespan) {
-    case 'minute': return m * 60 * 1000
-    case 'hour': return m * 60 * 60 * 1000
-    case 'day': return m * 24 * 60 * 60 * 1000
-    case 'week': return m * 7 * 24 * 60 * 60 * 1000
-    case 'month': return m * 30 * 24 * 60 * 60 * 1000
-    case 'year': return m * 365 * 24 * 60 * 60 * 1000
-    default: return 15 * 60 * 1000
   }
 }
 
@@ -799,7 +786,14 @@ export default class MultiExchangeDatafeed implements Datafeed {
     return bars.map(b => ({ ...b }))
   }
 
-  private async _loadHistory (symbol: SymbolInfo, period: Period, from: number, to: number): Promise<ExtendedKLineData[]> {
+  /** 비교 겹쳐 그리기용. 지표 보조 데이터와 실시간 씨앗 봉을 건드리지 않는다 */
+  async getCompareKLineData (symbol: SymbolInfo, period: Period, from: number, to: number): Promise<ExtendedKLineData[]> {
+    const key = `compare:${toMarketKey(symbol)}:${periodKey(period)}:${from}:${to}`
+    const bars = await shareInflight(key, () => this._loadHistory(symbol, period, from, to, false))
+    return bars.map(b => ({ ...b }))
+  }
+
+  private async _loadHistory (symbol: SymbolInfo, period: Period, from: number, to: number, withAux = true): Promise<ExtendedKLineData[]> {
     const ex = exchangeOf(symbol)
     const clean = normalizeBaseTicker(symbol)
     const stepMs = periodToMs(period)
@@ -808,7 +802,7 @@ export default class MultiExchangeDatafeed implements Datafeed {
     const priority = to >= Date.now() - 2 * stepMs ? ++loadPriority : 1
 
     try {
-      const auxPromise = this.prefetchAuxData(symbol, period)
+      const auxPromise = withAux ? this.prefetchAuxData(symbol, period) : Promise.resolve()
       let barsPromise: Promise<ExtendedKLineData[]>
 
       if (ex === 'BINANCE_SPOT') {

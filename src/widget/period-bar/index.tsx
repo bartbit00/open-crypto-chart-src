@@ -28,6 +28,7 @@ export interface PeriodBarProps {
   onSymbolClick: () => void
   onPeriodChange: (period: Period) => void
   onIndicatorClick: () => void
+  onCompareClick?: () => void
   onTimezoneClick: () => void
   onSettingClick: () => void
   onScreenshotClick: () => void
@@ -103,6 +104,16 @@ const PeriodBar: Component<PeriodBarProps> = props => {
         </svg>
         <span>{i18n('indicator', props.locale)}</span>
       </div>
+      <Show when={props.onCompareClick}>
+        <div
+          class='item tools'
+          onClick={() => props.onCompareClick?.()}>
+          <svg viewBox="0 0 20 20">
+            <path d="M2 15.6 7 9.4l3.6 3 6.6-8.2 1.3 1-7.6 9.5-3.6-3L3.3 16.6zM2 8.4 6 4l3.2 2.6L8.1 7.9 6.2 6.3 3.2 9.5z"/>
+          </svg>
+          <span>{i18n('compare', props.locale)}</span>
+        </div>
+      </Show>
       <div
         class='item tools'
         onClick={props.onTimezoneClick}>

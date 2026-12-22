@@ -21,6 +21,7 @@ import { Modal, Input } from '../../component'
 import i18n from '../../i18n'
 
 import data from './data'
+import { getIndicatorPlugin, indicatorPluginLabel } from '../../plugins/indicatorPlugin'
 
 export interface IndicatorSettingModalProps {
   locale: string
@@ -34,12 +35,15 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
 
   const getConfig: (name: string) => any[] = (name: string) => {
     // @ts-expect-error
-    return data[name] ?? []
+    return data[name] ?? getIndicatorPlugin(name)?.settingFields ?? []
   }
+
+  const fieldLabel = (field: any): string =>
+    field.paramNameKey ? i18n(field.paramNameKey, props.locale) : props.locale === 'ko-KR' ? field.labelKo : field.labelEn
 
   return (
     <Modal
-      title={props.params.indicatorName}
+      title={indicatorPluginLabel(props.params.indicatorName, props.locale) ?? props.params.indicatorName}
       width={360}
       buttons={[
         {
@@ -68,7 +72,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
           getConfig(props.params.indicatorName).map((d, i) => {
             return (
               <>
-                <span >{i18n(d.paramNameKey, props.locale)}</span>
+                <span >{fieldLabel(d)}</span>
                 <Input
                   style={{ width: '200px' }}
                   value={calcParams()[i] ?? ''}
