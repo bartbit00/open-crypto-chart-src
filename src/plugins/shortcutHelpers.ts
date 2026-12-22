@@ -139,7 +139,7 @@ function formatUnitLabel (multiplier: number, timespan: Period['timespan']): str
 }
 
 /**
- * 트레이딩뷰식 빠른 시간봉 문자열(예: '15', '60', '240', '4h', '1d', '1w', '1M')을 Period로 파싱합니다.
+ * 빠른 입력용 시간봉 문자열(예: '15', '60', '240', '4h', '1d', '1w', '1M')을 Period로 파싱합니다.
  */
 export function parseQuickPeriodInput (
   raw: string,
@@ -148,7 +148,7 @@ export function parseQuickPeriodInput (
   const trimmed = raw.trim()
   if (!trimmed) return null
 
-  // 1) 순수 숫자 입력 (분 단위 기준, TradingView 표준)
+  // 1) 순수 숫자 입력 (분 단위 기준)
   if (/^\d+$/.test(trimmed)) {
     const mins = parseInt(trimmed, 10)
     if (!Number.isFinite(mins) || mins <= 0) return null

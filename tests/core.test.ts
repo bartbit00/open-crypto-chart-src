@@ -346,7 +346,7 @@ describe('v1.0 Catch-up Upgrades: Derivatives, Multi-Exchange, Undo, Event Real-
     expect(shortPts[2].value).toBeCloseTo(95.5, 6)
   })
 
-  it('normalizes macOS Option/IME physical key codes and parses TradingView quick period strings', () => {
+  it('normalizes macOS Option/IME physical key codes and parses quick period strings', () => {
     // macOS Option+H('˙') 또는 한글 두벌식('ㅗ')에서도 물리 코드 KeyH 기준 'h'로 정규화
     expect(getNormalizedKey('KeyH', '˙')).toBe('h')
     expect(getNormalizedKey('KeyZ', 'ㅋ')).toBe('z')

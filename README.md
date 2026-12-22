@@ -73,7 +73,7 @@ npm run deploy
 
 ## 라이브러리로 사용하기
 
-`npm run build:lib` 결과물(`dist/`)을 가져다 `KLineChartPro`를 다른 페이지에 넣을 수 있습니다. 예시는 [`examples/embed-rebate-demo.html`](./examples/embed-rebate-demo.html)을 참고하세요. `docs/`는 원본 KLineChart Pro 문서라 현재 앱과 다를 수 있습니다.
+`npm run build:lib` 결과물(`dist/`)을 가져다 `KLineChartPro`를 다른 페이지에 넣을 수 있습니다. 예시는 [`examples/embed-rebate-demo.html`](./examples/embed-rebate-demo.html)을 참고하세요.
 
 ## 데이터 출처와 한계, 면책
 

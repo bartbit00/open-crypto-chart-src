@@ -57,6 +57,23 @@ export function formatPrice (val: number, mintick: number): string {
   return val.toFixed(decimals)
 }
 
+const BADGE_FONT = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+const BADGE_LINE_HEIGHT = 14
+const BADGE_PAD_X = 6
+const BADGE_PAD_Y = 4
+
+export function measureBadge (ctx: CanvasRenderingContext2D, text: string): { width: number, height: number } {
+  ctx.save()
+  ctx.font = BADGE_FONT
+  const lines = text.split('\n')
+  const maxW = Math.max(...lines.map(line => ctx.measureText(line).width))
+  ctx.restore()
+  return {
+    width: maxW + BADGE_PAD_X * 2,
+    height: lines.length * BADGE_LINE_HEIGHT + BADGE_PAD_Y * 2
+  }
+}
+
 export function drawBadge (
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -65,18 +82,10 @@ export function drawBadge (
   bgColor: string,
   textColor = '#ffffff'
 ): void {
+  const { width: boxW, height: boxH } = measureBadge(ctx, text)
   ctx.save()
-  ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+  ctx.font = BADGE_FONT
   const lines = text.split('\n')
-  const lineHeight = 14
-  let maxW = 0
-  for (const line of lines) {
-    maxW = Math.max(maxW, ctx.measureText(line).width)
-  }
-  const padX = 6
-  const padY = 4
-  const boxW = maxW + padX * 2
-  const boxH = lines.length * lineHeight + padY * 2
 
   ctx.fillStyle = bgColor
   ctx.beginPath()
@@ -90,7 +99,7 @@ export function drawBadge (
   ctx.fillStyle = textColor
   ctx.textBaseline = 'top'
   lines.forEach((line, idx) => {
-    ctx.fillText(line, x + padX, y + padY + idx * lineHeight)
+    ctx.fillText(line, x + BADGE_PAD_X, y + BADGE_PAD_Y + idx * BADGE_LINE_HEIGHT)
   })
   ctx.restore()
 }

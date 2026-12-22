@@ -1,5 +1,5 @@
 import { IndicatorSeries, IndicatorTemplate, KLineData, LineType } from 'klinecharts'
-import { drawBadge, extractIndicatorContext, formatPrice } from './context'
+import { drawBadge, extractIndicatorContext, formatPrice, measureBadge } from './context'
 
 export interface WyckoffStructRow {
   ema?: number
@@ -71,6 +71,37 @@ export function computeWyckoffStruct (
   return rows
 }
 
+// klinecharts 범례(OHLC + Wyckoff 행)는 패인이 좁을수록 줄바꿈되어 아래로 늘어난다 (행당 약 20px)
+export function estimateLegendHeight (paneWidth: number): number {
+  if (paneWidth >= 600) return 48
+  if (paneWidth >= 320) return 88
+  if (paneWidth >= 260) return 128
+  return 168
+}
+
+export interface BoxLabelInput {
+  bounding: { left: number, top: number, width: number, height: number }
+  boxLeft: number
+  boxTop: number
+  labelWidth: number
+  labelHeight: number
+}
+
+// 범례 아래에 라벨이 들어갈 자리가 없으면 null
+export function placeBoxLabel ({ bounding, boxLeft, boxTop, labelWidth, labelHeight }: BoxLabelInput): { x: number, y: number } | null {
+  const safeTop = bounding.top + estimateLegendHeight(bounding.width)
+  const maxY = bounding.top + bounding.height - labelHeight - 4
+  if (maxY < safeTop) return null
+
+  const minX = bounding.left + 8
+  const maxX = bounding.left + bounding.width - labelWidth - 8
+  const x = Math.max(minX, Math.min(boxLeft + 4, maxX))
+
+  const aboveBox = boxTop - labelHeight - 2
+  const y = aboveBox >= safeTop ? Math.min(aboveBox, maxY) : maxY
+  return { x, y }
+}
+
 const wyckoffStruct: IndicatorTemplate<WyckoffStructRow> = {
   name: 'WYCKOFF_STRUCT',
   shortName: 'Wyckoff',
@@ -133,7 +164,14 @@ const wyckoffStruct: IndicatorTemplate<WyckoffStructRow> = {
       const boxH = boxHigh - boxLow
       const regime = lastRow?.ema ? (lastBar.close >= lastRow.ema ? 'EMA200 위(상승 국면)' : 'EMA200 아래(하락 국면)') : 'EMA200 워밍업 부족'
       const badge = `와이코프 ${rangeBars}봉 박스: ${formatPrice(boxLow, runtime.mintick)} – ${formatPrice(boxHigh, runtime.mintick)} (폭 ${formatPrice(boxH, runtime.mintick)})\n${regime} | 최소 손절폭(${atrMult}×ATR): ${formatPrice(atrFloor, runtime.mintick)} (${(lastRow?.stopFloorPct ?? 0).toFixed(2)}%)`
-      drawBadge(ctx, Math.max(bounding.left + 8, x1 + 4), Math.max(bounding.top + 8, yTop - 38), badge, 'rgba(24, 28, 38, 0.88)', '#fbbf24')
+      let label = badge
+      let size = measureBadge(ctx, label)
+      if (size.width > bounding.width - 16) {
+        label = `${rangeBars}봉 ${formatPrice(boxLow, runtime.mintick)} – ${formatPrice(boxHigh, runtime.mintick)}\n손절 ≥ ${formatPrice(atrFloor, runtime.mintick)} (${(lastRow?.stopFloorPct ?? 0).toFixed(2)}%)`
+        size = measureBadge(ctx, label)
+      }
+      const pos = placeBoxLabel({ bounding, boxLeft: x1, boxTop: yTop, labelWidth: size.width, labelHeight: size.height })
+      if (pos) drawBadge(ctx, pos.x, pos.y, label, 'rgba(24, 28, 38, 0.88)', '#fbbf24')
 
       ctx.restore()
     }

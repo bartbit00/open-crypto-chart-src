@@ -1,7 +1,7 @@
 {
   "name": "@open-crypto/klinecharts-pro",
   "version": "0.2.0",
-  "description": "Open-source crypto chart terminal and embeddable TradingView alternative based on KLineChart Pro.",
+  "description": "Open-source crypto chart terminal and embeddable web charting workspace based on KLineChart Pro.",
   "type": "module",
   "main": "./dist/klinecharts-pro.umd.js",
   "module": "./dist/klinecharts-pro.js",
