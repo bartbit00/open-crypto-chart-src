@@ -227,7 +227,7 @@ const cisdEntry15m: IndicatorTemplate<CisdEntryGuideRow> = {
       const x1 = xAxis.convertToPixel(i)
       const x2 = xAxis.convertToPixel(endIdx)
       const isLong = r.side > 0
-      const mainColor = isLong ? '#2962FF' : '#FF6D00'
+      const mainColor = isLong ? '#3B82F6' : '#FF6D00'
 
       const drawLine = (px: number, color: string, dash: number[]) => {
         const y = yAxis.convertToPixel(px)
@@ -249,7 +249,7 @@ const cisdEntry15m: IndicatorTemplate<CisdEntryGuideRow> = {
       const yEntry = yAxis.convertToPixel(r.entryPx)
       const labelY = isLong ? Math.min(bounding.top + bounding.height - 54, yEntry + 8) : Math.max(bounding.top + 8, yEntry - 54)
       const label = `${isLong ? 'CISD 롱' : 'CISD 숏'} 손절 ${formatPrice(r.stopPx, runtime.mintick)} (${(r.stopPct ?? 0).toFixed(2)}%)\n익절 ${formatPrice(r.tpPx, runtime.mintick)} | 명목 ${Math.round(r.notional ?? 0).toLocaleString()}`
-      drawBadge(ctx, x1 + 2, labelY, label, isLong ? 'rgba(41, 98, 255, 0.86)' : 'rgba(235, 98, 0, 0.86)')
+      drawBadge(ctx, x1 + 2, labelY, label, isLong ? 'rgba(59, 130, 246, 0.86)' : 'rgba(235, 98, 0, 0.86)')
     }
 
     ctx.restore()

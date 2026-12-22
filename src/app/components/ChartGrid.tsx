@@ -1,9 +1,12 @@
 import { Component, For, Show, createEffect, createMemo, onCleanup, onMount, untrack } from 'solid-js'
+import { getAppConfig, watermarkHtml } from '../config'
 import { FavoriteControls, KLineChartPro, MultiExchangeDatafeed } from '../../index'
 import { toMarketKey } from '../../datafeed/marketKey'
 import { ChartWorkspaceState, Period } from '../../types'
 import { ColorPreset, LayoutMode, PaneState, samePeriod } from '../stores/workspaceStore'
 import { CrosshairBus } from '../sync/crosshairBus'
+
+const appConfig = getAppConfig()
 
 export interface PaneChangeFlags {
   symbol: boolean
@@ -82,9 +85,9 @@ const ChartPane: Component<ChartPaneProps> = props => {
       storageKey: props.storageKey,
       favorites: props.favorites,
       onReviewKey: props.onReviewKey,
-      watermark: '<span class="oc-watermark">OPEN CRYPTO TERMINAL</span>',
+      watermark: watermarkHtml(appConfig.watermark, 'oc-watermark'),
       referral: {
-        enabled: true,
+        enabled: appConfig.enableReferral,
         defaultMargin: 10000,
         defaultLeverage: 5,
         defaultMonthlyTurnover: 30

@@ -1,3 +1,4 @@
+import { getAppConfig } from '../app/config'
 import { SavedDrawing } from '../storage/drawingStorage'
 import { Period, SymbolInfo } from '../types'
 
@@ -11,8 +12,6 @@ export interface SharedChartPayload {
   yAxisType?: ShareYAxisType
   drawings: SavedDrawing[]
 }
-
-const DEFAULT_PUBLIC_SHARE_BASE = 'https://bartbit00.github.io/crypto-chart/'
 
 export const SHARE_MAX_BYTES = 1024 * 1024
 
@@ -238,9 +237,5 @@ export function buildShareUrl (
   token: string,
   currentLocation?: { origin: string, pathname: string, hostname: string }
 ): string {
-  const loc = currentLocation ?? (typeof window !== 'undefined' ? window.location : undefined)
-  if (!loc || loc.hostname === '127.0.0.1' || loc.hostname === 'localhost') {
-    return `${DEFAULT_PUBLIC_SHARE_BASE}#share=${token}`
-  }
-  return `${loc.origin}${loc.pathname}#share=${token}`
+  return `${getAppConfig(undefined, currentLocation).shareBaseUrl}#share=${token}`
 }

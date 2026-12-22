@@ -1,0 +1,26 @@
+OPEN CRYPTO CHART
+Copyright the OPEN CRYPTO CHART contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project is a modified, derivative work of:
+
+  - KLineChart Pro (@klinecharts/pro), Apache License 2.0
+    https://github.com/klinecharts/pro
+
+It depends on:
+
+  - KLineChart (klinecharts), Apache License 2.0
+    https://github.com/klinecharts/KLineChart
+
+Files derived from KLineChart Pro have been modified, and new files have been
+added, by the OPEN CRYPTO CHART contributors. Original copyright and license
+notices remain with their respective owners.
+
+Independence notice
+
+OPEN CRYPTO CHART is an independent open-source project. It is not affiliated
+with, endorsed by, or sponsored by TradingView, BFox, Binance, Bybit, OKX,
+Upbit, the KLineChart or KLineChart Pro authors, or any other exchange or
+company. All product names and trademarks belong to their respective owners and
+are used only to identify data sources and compatibility.

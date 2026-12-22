@@ -37,8 +37,8 @@ function buildPositionOverlay (isLong: boolean): OverlayTemplate {
           },
           styles: {
             style: 'stroke_fill',
-            color: 'rgba(242, 54, 69, 0.22)',
-            borderColor: '#f23645',
+            color: 'rgba(239, 68, 68, 0.22)',
+            borderColor: '#EF4444',
             borderSize: 1
           }
         },
@@ -96,8 +96,8 @@ function buildPositionOverlay (isLong: boolean): OverlayTemplate {
           },
           styles: {
             style: 'stroke_fill',
-            color: 'rgba(8, 153, 129, 0.22)',
-            borderColor: '#089981',
+            color: 'rgba(16, 185, 129, 0.22)',
+            borderColor: '#10B981',
             borderSize: 1
           }
         })

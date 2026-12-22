@@ -21,6 +21,7 @@ import type { ScreenerRow } from '../screener/types'
 import { isScreenerHash, parseScreenerQuery, serializeScreenerQuery } from '../screener/urlCodec'
 import { createBackup, parseBackup, restoreBackup } from '../storage/backup'
 import AlertPanel from './components/AlertPanel'
+import { getAppConfig } from './config'
 import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
 import LayoutMenu from './components/LayoutMenu'
 import ReviewBar from './components/ReviewBar'
@@ -69,7 +70,10 @@ const FEED_LABELS = {
 const signed = (value: number, digits = 2): string => `${value >= 0 ? '+' : ''}${value.toFixed(digits)}%`
 const tone = (value: number): string => value >= 0 ? 'pos' : 'neg'
 
+const { appTitle } = getAppConfig()
+
 const TerminalApp: Component = () => {
+  document.title = `${appTitle} — 코인 차트 터미널`
   const [ws, setWs] = createSignal<WorkspaceV2>(loadWorkspace(STORAGE_KEY))
   const [layoutEpoch, setLayoutEpoch] = createSignal(0)
   const [presets, setPresets] = createSignal<LayoutPreset[]>(loadLayoutPresets())
@@ -513,7 +517,7 @@ const TerminalApp: Component = () => {
     >
       <header class="oc-global-header">
         <div class="oc-header-left">
-          <span class="oc-brand">OPEN CRYPTO</span>
+          <span class="oc-brand">{appTitle}</span>
           <div class="oc-layout-group" role="group" aria-label="화면 전환">
             <button type="button" classList={{ active: view() === 'chart' }} onClick={openChart}>차트 작업판</button>
             <button type="button" classList={{ active: view() === 'screener' }} onClick={openScreener}>스크리너</button>

@@ -174,7 +174,7 @@ const cisdSweep: IndicatorTemplate<CisdSweepCalcRow> = {
       const x1 = xAxis.convertToPixel(ln.originIndex)
       const x2 = xAxis.convertToPixel(ln.endIndex)
       const y = yAxis.convertToPixel(ln.level)
-      const color = ln.side === 'bull' ? '#2962FF' : '#FF6D00'
+      const color = ln.side === 'bull' ? '#3B82F6' : '#FF6D00'
 
       ctx.save()
       ctx.strokeStyle = color

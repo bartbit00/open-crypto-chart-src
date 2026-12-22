@@ -1,6 +1,7 @@
+import { PALETTE } from './colorPresets'
 import { Component, For, Show, createSignal } from 'solid-js'
 
-const COLORS = ['#1677ff', '#10b981', '#f23645', '#f59e0b', '#a855f7', '#38bdf8', '#f8fafc']
+const COLORS = ['#1677ff', PALETTE.up, PALETTE.down, '#f59e0b', '#a855f7', '#38bdf8', '#f8fafc']
 
 export interface DrawingFloatingBarProps {
   overlayId: string

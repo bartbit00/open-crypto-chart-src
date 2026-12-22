@@ -34,6 +34,7 @@ import { registerCustomIndicators } from './indicators'
 import { periodToMinutes } from './indicators/context'
 import { registerOverlayBarsProvider } from './extension/advancedDrawings'
 import ReferralPanel from './plugins/referralPanel'
+import { PALETTE } from './plugins/colorPresets'
 import DrawingFloatingBar from './plugins/drawingFloatingBar'
 import ReplayBar from './plugins/replayBar'
 import ChartContextMenu, { ChartContextMenuState, YAxisScaleType } from './plugins/contextMenu'
@@ -779,7 +780,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   const captureChartScreenshot = () => {
     if (widget) {
-      const url = widget.getConvertPictureUrl(true, 'jpeg', theme() === 'dark' ? '#131722' : '#ffffff')
+      const url = widget.getConvertPictureUrl(true, 'jpeg', theme() === 'dark' ? PALETTE.darkBg : '#ffffff')
       setScreenshotUrl(url)
     }
   }
@@ -803,7 +804,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       let pngDataUrl = ''
       try {
         pngDataUrl = widget
-          ? widget.getConvertPictureUrl(true, 'png', theme() === 'dark' ? '#131722' : '#ffffff')
+          ? widget.getConvertPictureUrl(true, 'png', theme() === 'dark' ? PALETTE.darkBg : '#ffffff')
           : ''
       } catch {
         pngDataUrl = ''

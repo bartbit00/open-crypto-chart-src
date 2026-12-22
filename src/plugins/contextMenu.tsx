@@ -1,7 +1,8 @@
+import { PALETTE } from './colorPresets'
 import { Component, For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js'
 import { clampMenuPosition, formatMenuPrice, inferAlertCondition } from './contextMenuHelpers'
 
-const QUICK_COLORS = ['#1677ff', '#10b981', '#f23645', '#f59e0b', '#a855f7', '#38bdf8', '#f8fafc']
+const QUICK_COLORS = ['#1677ff', PALETTE.up, PALETTE.down, '#f59e0b', '#a855f7', '#38bdf8', '#f8fafc']
 
 const OVERLAY_LABELS: Record<string, string> = {
   horizontalStraightLine: '수평선',

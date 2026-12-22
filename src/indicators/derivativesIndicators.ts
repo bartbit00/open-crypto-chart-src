@@ -160,7 +160,7 @@ export const vrvpIndicator: IndicatorTemplate = {
       const sellW = totalW - buyW
 
       if (sellW > 0.5) {
-        ctx.fillStyle = 'rgba(242, 54, 69, 0.34)'
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.34)'
         ctx.fillRect(rightEdge - sellW, Math.min(yTop, yBot), sellW, barH)
       }
       if (buyW > 0.5) {
@@ -221,7 +221,7 @@ export const cvdSubIndicator: IndicatorTemplate<CvdRow> = {
       baseValue: 0,
       styles: (data) => {
         const v = data.current?.indicatorData?.delta ?? 0
-        return { color: v >= 0 ? 'rgba(16, 185, 129, 0.55)' : 'rgba(242, 54, 69, 0.55)' }
+        return { color: v >= 0 ? 'rgba(16, 185, 129, 0.55)' : 'rgba(239, 68, 68, 0.55)' }
       }
     },
     {
@@ -285,7 +285,7 @@ export const fundingHistIndicator: IndicatorTemplate<{ ratePct?: number }> = {
       baseValue: 0,
       styles: (data) => {
         const v = data.current?.indicatorData?.ratePct ?? 0
-        return { color: v >= 0 ? 'rgba(16, 185, 129, 0.78)' : 'rgba(242, 54, 69, 0.78)' }
+        return { color: v >= 0 ? 'rgba(16, 185, 129, 0.78)' : 'rgba(239, 68, 68, 0.78)' }
       }
     }
   ],

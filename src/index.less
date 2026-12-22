@@ -41,10 +41,15 @@
     top: 50%;
     z-index: 1;
     transform: translateX(-50%) translateY(-50%);
-    .logo {
-      width: 160px;
-      height: 184px;
-      fill: var(--klinecharts-pro-border-color);
+    white-space: nowrap;
+    pointer-events: none;
+    .klinecharts-pro-watermark-text {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      opacity: 0.07;
+      color: var(--klinecharts-pro-text-color);
+      user-select: none;
     }
   }
   &-price-unit {

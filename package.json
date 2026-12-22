@@ -16,6 +16,7 @@
   },
   "files": [
     "LICENSE",
+    "NOTICE",
     "README.md",
     "dist/",
     "dist-standalone/",

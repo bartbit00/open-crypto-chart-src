@@ -253,7 +253,7 @@ const sqz4hGuide: IndicatorTemplate<Sqz4hResultRow> = {
       const r = results[i]
       if (!r || r.side === 0) continue
       const x = xAxis.convertToPixel(i)
-      ctx.fillStyle = r.side > 0 ? 'rgba(41, 98, 255, 0.065)' : 'rgba(255, 109, 0, 0.065)'
+      ctx.fillStyle = r.side > 0 ? 'rgba(59, 130, 246, 0.065)' : 'rgba(255, 109, 0, 0.065)'
       ctx.fillRect(x - halfBar, bounding.top, Math.max(barSpace.bar, 2), bounding.height)
     }
 
@@ -274,7 +274,7 @@ const sqz4hGuide: IndicatorTemplate<Sqz4hResultRow> = {
       const x1 = xAxis.convertToPixel(i)
       const x2 = xAxis.convertToPixel(endIdx)
       const isLong = r.side > 0
-      const mainColor = isLong ? '#2962FF' : '#FF6D00'
+      const mainColor = isLong ? '#3B82F6' : '#FF6D00'
 
       const drawHorizontal = (price: number, color: string, dash: number[], width: number) => {
         const y = yAxis.convertToPixel(price)
@@ -297,7 +297,7 @@ const sqz4hGuide: IndicatorTemplate<Sqz4hResultRow> = {
       const yEntry = yAxis.convertToPixel(r.entryPx)
       const labelY = isLong ? Math.min(bounding.top + bounding.height - 54, yEntry + 10) : Math.max(bounding.top + 8, yEntry - 54)
       const labelText = `${isLong ? '롱' : '숏'} 손절 ${formatPrice(r.stopPx, runtime.mintick)} (${(r.stopPct ?? 0).toFixed(2)}%)\n1R ${formatPrice(r.tp1, runtime.mintick)} / 3R ${formatPrice(r.tp3, runtime.mintick)}\n명목 ${Math.round(r.notional ?? 0).toLocaleString()} USDT`
-      drawBadge(ctx, x1 + 4, labelY, labelText, isLong ? 'rgba(41, 98, 255, 0.88)' : 'rgba(235, 98, 0, 0.88)')
+      drawBadge(ctx, x1 + 4, labelY, labelText, isLong ? 'rgba(59, 130, 246, 0.88)' : 'rgba(235, 98, 0, 0.88)')
     }
 
     ctx.restore()

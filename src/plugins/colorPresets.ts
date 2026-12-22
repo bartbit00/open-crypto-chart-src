@@ -1,7 +1,9 @@
 import { ColorPreset } from '../types'
 
+export const PALETTE = { accent: '#3B82F6', up: '#10B981', down: '#EF4444', darkBg: '#0B0F17' }
+
 export const COLOR_PRESETS: Record<ColorPreset, { label: string, up: string, down: string }> = {
-  global: { label: '글로벌 (초록/빨강)', up: '#10B981', down: '#EF4444' },
+  global: { label: '글로벌 (초록/빨강)', up: PALETTE.up, down: PALETTE.down },
   korean: { label: '한국식 (빨강/파랑)', up: '#E11D48', down: '#2563EB' }
 }
 
