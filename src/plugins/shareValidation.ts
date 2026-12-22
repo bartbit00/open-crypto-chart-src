@@ -1,4 +1,4 @@
-import { MARKET_EXCHANGES, toMarketKey } from '../datafeed/marketKey'
+import { isKnownExchange, toMarketKey } from '../datafeed/marketKey'
 import { CORE_INDICATORS, CUSTOM_COIN_INDICATORS, DERIVATIVE_SUB_INDICATORS } from '../indicators'
 import { getIndicatorPlugin } from './indicatorPlugin'
 import { getDrawingStorageKey, loadDrawingsFromStorage, SavedDrawing, saveDrawingsToStorage } from '../storage/drawingStorage'
@@ -110,7 +110,7 @@ export function validateSharePayload (raw: unknown): ShareInspection {
     const s = data.s
     const p = data.p
     if (!isRecord(s) || typeof s.ticker !== 'string' || !/^[\p{L}\p{N}:._\-/]{1,40}$/u.test(s.ticker)) fail('종목 정보가 올바르지 않습니다')
-    if (s.exchange !== undefined && s.exchange !== null && !(MARKET_EXCHANGES as readonly string[]).includes(s.exchange)) fail('지원하지 않는 거래소입니다')
+    if (s.exchange !== undefined && s.exchange !== null && !isKnownExchange(s.exchange)) fail('지원하지 않는 거래소입니다')
     if (!isRecord(p) || !TIMESPANS.includes(p.timespan) || !Number.isInteger(p.multiplier) || p.multiplier < 1 || p.multiplier > 10000) {
       fail('지원하지 않는 시간봉입니다')
     }

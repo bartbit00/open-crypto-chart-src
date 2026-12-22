@@ -1,5 +1,5 @@
-import { sortAndDedupeBars, toBinanceInterval, toBybitInterval, toOkxBar } from '../datafeed/MultiExchangeDatafeed'
-import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
+import { getExchangeAdapter } from '../datafeed/exchanges'
+import { exchangeOf, toMarketKey } from '../datafeed/marketKey'
 import { Period, SymbolInfo } from '../types'
 import { ScreenerGridTf } from './types'
 
@@ -23,46 +23,20 @@ const PERIODS: Record<ScreenerGridTf, Period> = {
   '1d': { multiplier: 1, timespan: 'day', text: '1D' }
 }
 
-const toBars = (rows: unknown, volumeIndex: number): MiniBar[] => {
-  if (!Array.isArray(rows)) throw new Error('봉 형식 오류')
-  return sortAndDedupeBars(rows.map((r: any) => ({
-    timestamp: Number(r[0]),
-    open: parseFloat(r[1]),
-    high: parseFloat(r[2]),
-    low: parseFloat(r[3]),
-    close: parseFloat(r[4]),
-    volume: parseFloat(r[volumeIndex])
-  }))) as MiniBar[]
-}
-
 export async function fetchMiniBars (symbol: SymbolInfo, tf: ScreenerGridTf, signal: AbortSignal): Promise<MiniBar[]> {
   const controller = new AbortController()
   const abort = (): void => controller.abort()
   signal.addEventListener('abort', abort)
   const timer = setTimeout(abort, REQUEST_TIMEOUT_MS)
-  const get = async (url: string): Promise<any> => {
-    const res = await fetch(url, { signal: controller.signal })
+  const get = async (url: string, init?: RequestInit): Promise<any> => {
+    const res = await fetch(url, { ...init, signal: controller.signal })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
   }
-  const period = PERIODS[tf]
-  const ticker = encodeURIComponent(normalizeTicker(symbol.ticker))
   try {
-    switch (exchangeOf(symbol)) {
-      case 'BYBIT_PERP': {
-        const json = await get(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${ticker}&interval=${toBybitInterval(period)}&limit=${MINI_BAR_COUNT}`)
-        return toBars(json?.result?.list, 5)
-      }
-      case 'OKX_PERP': {
-        const json = await get(`https://www.okx.com/api/v5/market/candles?instId=${ticker}&bar=${toOkxBar(period)}&limit=${MINI_BAR_COUNT}`)
-        // r[5]는 계약 수, r[6]이 기초 자산 수량
-        return toBars(json?.code === '0' ? json.data : null, 6)
-      }
-      case 'BINANCE_PERP':
-        return toBars(await get(`https://fapi.binance.com/fapi/v1/klines?symbol=${ticker}&interval=${toBinanceInterval(period)}&limit=${MINI_BAR_COUNT}`), 5)
-      default:
-        throw new Error('지원하지 않는 거래소')
-    }
+    const screener = getExchangeAdapter(exchangeOf(symbol))?.screener
+    if (!screener) throw new Error('지원하지 않는 거래소')
+    return await screener.fetchMiniBars(symbol, PERIODS[tf], MINI_BAR_COUNT, get) as MiniBar[]
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)

@@ -1,9 +1,8 @@
 import { MarketExchange, MarketKey } from '../datafeed/marketKey'
 import { SymbolInfo } from '../types'
 
-export type ScreenerExchange = 'BINANCE_PERP' | 'BYBIT_PERP' | 'OKX_PERP'
-
-export const SCREENER_EXCHANGES: ScreenerExchange[] = ['BINANCE_PERP', 'BYBIT_PERP', 'OKX_PERP']
+/** 어댑터에 screener가 있는 거래소 */
+export type ScreenerExchange = MarketExchange
 
 export interface ScreenerRow {
   marketKey: MarketKey

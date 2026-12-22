@@ -19,16 +19,13 @@ import { Modal, List, Input } from '../../component'
 import i18n from '../../i18n'
 
 import { SymbolInfo, Datafeed, FavoriteControls } from '../../types'
-import { exchangeOf, MarketExchange, toMarketKey } from '../../datafeed/marketKey'
+import { exchangeLabel, getExchangeAdapter } from '../../datafeed/exchanges'
+import { exchangeOf, toMarketKey } from '../../datafeed/marketKey'
 import { isTradfi, matchesCategory, SearchCategory, SEARCH_CATEGORIES } from '../../search/symbolSearch'
 
-const BADGES: Record<MarketExchange, string> = {
-  BINANCE_PERP: 'Binance',
-  BINANCE_SPOT: 'Binance 현물',
-  BYBIT_PERP: 'Bybit',
-  OKX_PERP: 'OKX',
-  UPBIT_KRW: 'Upbit',
-  SYNTHETIC: '합성'
+const badgeOf = (symbol: SymbolInfo): string => {
+  const exchange = exchangeOf(symbol)
+  return getExchangeAdapter(exchange)?.badge?.(symbol.ticker) ?? exchangeLabel(exchange, symbol.ticker)
 }
 
 export interface SymbolSearchModalProps {
@@ -150,7 +147,7 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
                 <Show when={isTradfi(symbol) && symbol.type === 'futures'}>
                   <em class="tradfi">무기한 가격</em>
                 </Show>
-                <em>{BADGES[exchangeOf(symbol)]}</em>
+                <em>{badgeOf(symbol)}</em>
               </div>
             </li>
           )

@@ -32,6 +32,17 @@ import MultiExchangeDatafeed, {
 } from './datafeed/MultiExchangeDatafeed'
 import type { FxSnapshot, LiveMarketSummary } from './datafeed/MultiExchangeDatafeed'
 import { toMarketKey, parseMarketKey } from './datafeed/marketKey'
+import { registerExchangeAdapter, getExchangeAdapter, listExchangeAdapters } from './datafeed/exchanges'
+import type {
+  ExchangeAdapter,
+  ExchangeCatalogDeps,
+  ExchangeHistoryRequest,
+  ExchangeQuote,
+  ExchangeScreener,
+  ScreenerContext,
+  MarketType
+} from './datafeed/exchanges'
+import type { MarketCapability } from './datafeed/marketCapabilities'
 import KLineChartPro from './KLineChartPro'
 import { calculatePayback, DEFAULT_REFERRAL_EXCHANGES } from './plugins/referralCalc'
 import { calculateEventRealRoi, DEFAULT_EVENT_PRESETS } from './plugins/eventRoiCalc'
@@ -85,6 +96,9 @@ export {
   registerCustomIndicators,
   registerIndicatorPlugin,
   listIndicatorPlugins,
+  registerExchangeAdapter,
+  getExchangeAdapter,
+  listExchangeAdapters,
   calculatePayback,
   calculateEventRealRoi,
   fetchLiveMarketSummary,
@@ -122,5 +136,13 @@ export type {
   FxSnapshot,
   LiveMarketSummary,
   IndicatorPlugin,
-  IndicatorSettingField
+  IndicatorSettingField,
+  ExchangeAdapter,
+  ExchangeCatalogDeps,
+  ExchangeHistoryRequest,
+  ExchangeQuote,
+  ExchangeScreener,
+  ScreenerContext,
+  MarketType,
+  MarketCapability
 }

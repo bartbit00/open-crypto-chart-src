@@ -9,7 +9,7 @@ import {
 import { AlertV2, ALERTS_KEY, convertV1Alert, isAlertV2, readAlertData } from '../alerts/alertStore'
 import { TELEGRAM_KEY } from '../alerts/channels/telegram'
 import { isValidWatchlistState, WATCHLIST_STORAGE_KEY, WatchlistState } from '../app/stores/watchlistStore'
-import { MARKET_EXCHANGES } from '../datafeed/marketKey'
+import { isKnownExchange } from '../datafeed/marketKey'
 import { sanitizeJson } from '../plugins/shareValidation'
 import { PriceAlertItem } from '../types'
 import { SavedDrawing } from './drawingStorage'
@@ -105,7 +105,7 @@ export function parseBackup (text: string): BackupFile {
   if (typeof data.drawings !== 'object' || data.drawings === null || Array.isArray(data.drawings)) throw new Error('작도 형식이 올바르지 않습니다')
   for (const [key, list] of Object.entries(data.drawings)) {
     const exchange = key.split(':')[0]
-    if (!(MARKET_EXCHANGES as readonly string[]).includes(exchange) || !Array.isArray(list) || !list.every(isDrawing)) {
+    if (!isKnownExchange(exchange) || !Array.isArray(list) || !list.every(isDrawing)) {
       throw new Error('작도 형식이 올바르지 않습니다')
     }
   }

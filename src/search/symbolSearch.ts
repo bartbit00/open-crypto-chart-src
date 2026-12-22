@@ -1,5 +1,7 @@
 import { SymbolInfo } from '../types'
-import { exchangeOf, MarketExchange } from '../datafeed/marketKey'
+import { getExchangeAdapter, listExchangeAdapters } from '../datafeed/exchanges'
+import type { MarketType } from '../datafeed/exchanges/types'
+import { exchangeOf } from '../datafeed/marketKey'
 import { baseAssetOf, koreanNamesOf } from '../datafeed/symbolCatalog'
 import { hangulToQwerty, isChosungQuery, qwertyToHangul, toChosung } from './hangul'
 
@@ -16,30 +18,35 @@ export const SEARCH_CATEGORIES: Array<{ id: SearchCategory, label: string }> = [
 
 export const isTradfi = (s: SymbolInfo): boolean => s.assetClass === 'tradfi' || s.isPerpTradfi === true
 
+/** 합성 종목은 거래 유형이 없다 */
+function marketTypeOf (s: SymbolInfo): MarketType | null {
+  const exchange = exchangeOf(s)
+  if (exchange === 'SYNTHETIC') return null
+  return getExchangeAdapter(exchange)?.marketType?.(s.ticker) ?? 'futures'
+}
+
 export function matchesCategory (s: SymbolInfo, category: SearchCategory = 'all'): boolean {
-  const ex = exchangeOf(s)
   switch (category) {
-    case 'futures': return ex === 'BINANCE_PERP' || ex === 'BYBIT_PERP' || ex === 'OKX_PERP'
-    case 'spot': return ex === 'BINANCE_SPOT'
-    case 'krw': return ex === 'UPBIT_KRW'
+    case 'futures':
+    case 'spot':
+    case 'krw': return marketTypeOf(s) === category
     case 'tradfi': return isTradfi(s)
-    case 'synthetic': return ex === 'SYNTHETIC'
+    case 'synthetic': return exchangeOf(s) === 'SYNTHETIC'
     default: return true
   }
 }
 
-const ex = (...list: MarketExchange[]) => (s: SymbolInfo): boolean => list.includes(exchangeOf(s))
+const CATEGORY_PREFIXES: Record<string, SearchCategory> = {
+  krw: 'krw', spot: 'spot', perp: 'futures', synth: 'synthetic', tradfi: 'tradfi'
+}
 
-const PREFIXES: Record<string, (s: SymbolInfo) => boolean> = {
-  binance: ex('BINANCE_PERP', 'BINANCE_SPOT'),
-  bybit: ex('BYBIT_PERP'),
-  okx: ex('OKX_PERP'),
-  upbit: ex('UPBIT_KRW'),
-  krw: ex('UPBIT_KRW'),
-  spot: ex('BINANCE_SPOT'),
-  perp: ex('BINANCE_PERP', 'BYBIT_PERP', 'OKX_PERP'),
-  synth: ex('SYNTHETIC'),
-  tradfi: isTradfi
+/** `binance:`, `bitget:` 같은 거래소 접두어와 분류 접두어. 모르는 접두어는 null */
+function prefixFilter (prefix: string): ((s: SymbolInfo) => boolean) | null {
+  if (Object.prototype.hasOwnProperty.call(CATEGORY_PREFIXES, prefix)) {
+    return s => matchesCategory(s, CATEGORY_PREFIXES[prefix])
+  }
+  const ids = new Set(listExchangeAdapters().filter(a => a.searchKeys?.includes(prefix)).map(a => a.id))
+  return ids.size > 0 ? s => ids.has(exchangeOf(s)) : null
 }
 
 interface Target {
@@ -96,8 +103,9 @@ export function rankSymbols (query: string, symbols: SymbolInfo[], opts: { categ
   let pool = symbols.filter(s => matchesCategory(s, opts.category))
 
   const prefixed = /^([a-z]+):(.*)$/.exec(q)
-  if (prefixed && PREFIXES[prefixed[1]]) {
-    pool = pool.filter(PREFIXES[prefixed[1]])
+  const filter = prefixed ? prefixFilter(prefixed[1]) : null
+  if (prefixed && filter) {
+    pool = pool.filter(filter)
     q = prefixed[2].trim()
   }
 

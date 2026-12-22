@@ -1,12 +1,13 @@
+import { getExchangeAdapter, screenerExchanges } from '../datafeed/exchanges'
 import { DEFAULT_QUERY } from './filter'
 import { applyPreset, findPreset } from './presets'
-import { ScreenerExchange, ScreenerQuery, SCREENER_EXCHANGES } from './types'
+import { ScreenerExchange, ScreenerQuery } from './types'
 
 export const SCREENER_HASH = '#/screener'
 
 export const isScreenerHash = (hash: string): boolean => /^#\/screener(\?|$)/.test(hash)
 
-const EXCHANGE_CODES: Record<ScreenerExchange, string> = { BINANCE_PERP: 'binance', BYBIT_PERP: 'bybit', OKX_PERP: 'okx' }
+const exchangeCode = (exchange: ScreenerExchange): string | undefined => getExchangeAdapter(exchange)?.screener?.code
 
 type NumberKey =
   'minVolUsd' | 'maxVolUsd' | 'minChangePct' | 'maxChangePct' | 'minRangePos' | 'maxRangePos' |
@@ -40,7 +41,7 @@ export function serializeScreenerQuery (query: ScreenerQuery): string {
   if (preset) params.set('preset', preset.id)
   if (query.search) params.set('q', query.search)
   if (query.exchanges.join() !== base.exchanges.join()) {
-    params.set('ex', query.exchanges.map(e => EXCHANGE_CODES[e]).join(','))
+    params.set('ex', query.exchanges.map(exchangeCode).filter(Boolean).join(','))
   }
   for (const [name, key, unit] of NUMBERS) {
     const value = query[key]
@@ -68,7 +69,7 @@ export function parseScreenerQuery (hash: string): ScreenerQuery | null {
   const exchanges = params.get('ex')
   if (exchanges !== null) {
     const codes = exchanges.split(',')
-    query.exchanges = SCREENER_EXCHANGES.filter(e => codes.includes(EXCHANGE_CODES[e]))
+    query.exchanges = screenerExchanges().filter(e => codes.includes(exchangeCode(e)!))
   }
   for (const [name, key, unit] of NUMBERS) {
     const raw = params.get(name)

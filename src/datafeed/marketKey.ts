@@ -6,10 +6,28 @@ export const MARKET_EXCHANGES = [
   'BYBIT_PERP',
   'OKX_PERP',
   'UPBIT_KRW',
+  'BITGET',
+  'HYPERLIQUID',
+  'BITHUMB',
   'SYNTHETIC'
 ] as const
 
-export type MarketExchange = typeof MARKET_EXCHANGES[number]
+export type BuiltinExchange = typeof MARKET_EXCHANGES[number]
+
+/** 내장 거래소 + registerExchangeAdapter로 추가한 거래소 */
+export type MarketExchange = BuiltinExchange | (string & {})
+
+const customExchanges = new Set<string>()
+
+export function isKnownExchange (id: unknown): boolean {
+  return (MARKET_EXCHANGES as readonly unknown[]).includes(id) || customExchanges.has(id as string)
+}
+
+/** 어댑터 레지스트리 전용. 돌려주는 함수는 등록을 되돌린다 */
+export function registerMarketExchange (id: string): () => void {
+  customExchanges.add(id)
+  return () => { customExchanges.delete(id) }
+}
 
 export type MarketKey = `${MarketExchange}:${string}`
 
@@ -19,7 +37,7 @@ export function normalizeTicker (ticker: string): string {
 
 export function exchangeOf (symbol: Pick<SymbolInfo, 'exchange'>): MarketExchange {
   const ex = symbol.exchange as MarketExchange
-  return MARKET_EXCHANGES.includes(ex) ? ex : 'BINANCE_PERP'
+  return isKnownExchange(ex) ? ex : 'BINANCE_PERP'
 }
 
 export function toMarketKey (symbol: Pick<SymbolInfo, 'exchange' | 'ticker'>): MarketKey {
@@ -32,6 +50,6 @@ export function parseMarketKey (key: string): { exchange: MarketExchange, ticker
   if (sep <= 0) return null
   const exchange = key.slice(0, sep) as MarketExchange
   const ticker = key.slice(sep + 1)
-  if (!MARKET_EXCHANGES.includes(exchange) || !ticker) return null
+  if (!isKnownExchange(exchange) || !ticker) return null
   return { exchange, ticker }
 }

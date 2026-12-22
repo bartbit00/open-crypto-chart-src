@@ -1,5 +1,6 @@
 import { Component, For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
 import { SymbolInfo } from '../../types'
+import { exchangeLabel } from '../../datafeed/exchanges'
 import { DEFAULT_CRYPTO_SYMBOLS } from '../../datafeed/defaultSymbols'
 import { HubRows, tickerHub } from '../../datafeed/live/tickerHub'
 import { exchangeOf, MarketExchange, MarketKey, toMarketKey } from '../../datafeed/marketKey'
@@ -9,14 +10,7 @@ import {
   sortSymbols, SortMode, toggleSymbol, WatchlistState
 } from '../stores/watchlistStore'
 
-export const EXCHANGE_LABELS: Record<MarketExchange, string> = {
-  BINANCE_PERP: 'Binance 선물',
-  BINANCE_SPOT: 'Binance 현물',
-  BYBIT_PERP: 'Bybit 선물',
-  OKX_PERP: 'OKX 선물',
-  UPBIT_KRW: '업비트',
-  SYNTHETIC: '합성'
-}
+const labelOf = (s: SymbolInfo): string => exchangeLabel(exchangeOf(s), s.ticker)
 
 type WatchTab = 'fav' | 'futures' | 'synthetic' | 'multi'
 
@@ -27,10 +21,10 @@ const TABS: Array<{ id: WatchTab, label: string }> = [
   { id: 'multi', label: '타거래소' }
 ]
 
-const TAB_EXCHANGES: Record<Exclude<WatchTab, 'fav'>, MarketExchange[]> = {
-  futures: ['BINANCE_PERP', 'BINANCE_SPOT'],
-  synthetic: ['SYNTHETIC'],
-  multi: ['BYBIT_PERP', 'OKX_PERP', 'UPBIT_KRW']
+const inTab = (tab: Exclude<WatchTab, 'fav'>, exchange: MarketExchange): boolean => {
+  if (tab === 'synthetic') return exchange === 'SYNTHETIC'
+  const binance = exchange === 'BINANCE_PERP' || exchange === 'BINANCE_SPOT'
+  return tab === 'futures' ? binance : !binance && exchange !== 'SYNTHETIC'
 }
 
 export interface WatchlistPanelProps {
@@ -57,7 +51,7 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
   const baseSymbols = createMemo(() => {
     const current = tab()
     if (current === 'fav') return group().items.map(i => i.symbol)
-    return DEFAULT_CRYPTO_SYMBOLS.filter(s => TAB_EXCHANGES[current].includes(exchangeOf(s)))
+    return DEFAULT_CRYPTO_SYMBOLS.filter(s => inTab(current, exchangeOf(s)))
   })
   const visible = createMemo(() => sortSymbols(baseSymbols(), sort(), ticks()))
   createEffect(() => props.onVisibleChange(visible()))
@@ -149,7 +143,7 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
                 {s => (
                   <button type="button" disabled={isFav(s)} onClick={() => add(s)}>
                     <span>{s.shortName ?? s.ticker}</span>
-                    <span class="wl-ex">{EXCHANGE_LABELS[exchangeOf(s)]}{isFav(s) ? ' · 추가됨' : ''}</span>
+                    <span class="wl-ex">{labelOf(s)}{isFav(s) ? ' · 추가됨' : ''}</span>
                   </button>
                 )}
               </For>
@@ -198,7 +192,7 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
                     >★</button>
                     <div>
                       <div class="wl-sym">{sym.shortName ?? sym.ticker}</div>
-                      <div class="wl-ex">{EXCHANGE_LABELS[exchangeOf(sym)]}{isTradfi(sym) ? ' · TradFi' : ''}</div>
+                      <div class="wl-ex">{labelOf(sym)}{isTradfi(sym) ? ' · TradFi' : ''}</div>
                     </div>
                   </div>
                   <div class="wl-right">

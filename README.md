@@ -4,12 +4,12 @@
 
 [KLineChart](https://github.com/klinecharts/KLineChart)와 [KLineChart Pro](https://github.com/klinecharts/pro)를 바탕으로 만든 파생 프로젝트입니다. TradingView, BFox, 각 거래소와는 무관한 독립 오픈소스입니다. ([NOTICE](./NOTICE))
 
-> **English summary**: A serverless, static crypto chart terminal derived from KLineChart Pro (Apache-2.0). Perpetuals and spot from Binance, Bybit, OKX and Upbit plus TradFi perpetuals, synthetic kimchi-premium / gap / ratio charts, 1–8 pane workspaces, screener, price alerts, and URL-hash chart sharing. Run `npm ci && npm run dev`. Not investment advice. Independent project, not affiliated with TradingView, BFox or any exchange. Deployers are responsible for complying with exchange API terms.
+> **English summary**: A serverless, static crypto chart terminal derived from KLineChart Pro (Apache-2.0). Perpetuals and spot from Binance, Bybit, OKX, Bitget, Hyperliquid, Upbit and Bithumb plus TradFi perpetuals, synthetic kimchi-premium / gap / ratio charts, 1–8 pane workspaces, screener, price alerts, and URL-hash chart sharing. Run `npm ci && npm run dev`. Not investment advice. Independent project, not affiliated with TradingView, BFox or any exchange. Deployers are responsible for complying with exchange API terms.
 
 ## 주요 기능
 
 **시장 데이터**
-- Binance 무기한·현물, Bybit 무기한, OKX 무기한 스왑, Upbit 원화 현물
+- Binance 무기한·현물, Bybit 무기한, OKX 무기한 스왑, Bitget USDT 무기한·현물, Hyperliquid 무기한, Upbit·빗썸 원화 현물
 - 거래소가 상장한 TradFi 무기한(주식·ETF·원자재 등)
 - 합성 차트: 김치프리미엄(`KIMP`), 거래소 간 선물 갭(`GAP`), 상대강도 비율(`RATIO`)
 - 한글·영문·초성 종목 검색, 여러 관심종목 목록
@@ -21,7 +21,7 @@
 - 라이트·다크 테마, 글로벌(초록/빨강)·한국식(빨강/파랑) 색상
 
 **스크리너와 복기**
-- 코인·TradFi 무기한 스크리너 (Binance·Bybit·OKX), 프리셋과 조건 필터, URL로 조건 보존
+- 코인·TradFi 무기한 스크리너 (Binance·Bybit·OKX·Bitget·Hyperliquid·빗썸), 프리셋과 조건 필터, URL로 조건 보존
 - 경량 미니차트 격자
 - `[` `]` 키로 관심종목이나 스크리너 결과를 순서대로 복기 (리플레이 중에는 봉 이동)
 
@@ -75,9 +75,12 @@ npm run deploy
 
 `npm run build:lib` 결과물(`dist/`)을 가져다 `KLineChartPro`를 다른 페이지에 넣을 수 있습니다. 예시는 [`examples/embed-rebate-demo.html`](./examples/embed-rebate-demo.html)을 참고하세요.
 
+거래소는 `ExchangeAdapter`로 추가합니다. `registerExchangeAdapter(adapter)`를 부르면 검색·차트·공유·백업에 반영되고, `fetchCatalog`·`fetchTickers`·`screener`를 채운 만큼 카탈로그·관심종목 시세·스크리너에도 나타납니다. 내장 어댑터는 `src/datafeed/exchanges/`에 파일 하나와 `index.ts`의 등록 한 줄로 추가합니다.
+
 ## 데이터 출처와 한계, 면책
 
-- **출처**: Binance·Bybit·OKX·Upbit의 공개 REST/WebSocket API를 사용자의 브라우저가 직접 호출합니다. 프로젝트가 운영하는 중계 서버는 없습니다. 거래소 장애, 호출 제한, 지역 차단, API 변경에 따라 데이터가 비거나 늦을 수 있습니다.
+- **출처**: Binance·Bybit·OKX·Bitget·Hyperliquid·Upbit·빗썸의 공개 REST/WebSocket API를 사용자의 브라우저가 직접 호출합니다. 프로젝트가 운영하는 중계 서버는 없습니다. 거래소 장애, 호출 제한, 지역 차단, API 변경에 따라 데이터가 비거나 늦을 수 있습니다.
+- **거래소별 한계**: Hyperliquid는 주기마다 최근 5,000봉까지만 주고, 주봉은 목요일 시작·월봉은 30일 단위이며 펀딩비는 1시간 기준입니다. Bitget 토큰화 주식 현물은 목록에서 뺐습니다. 빗썸은 캔들 스트림이 없어 현재가로 마지막 봉을 갱신하고, 일·주·월봉은 한국 시간 0시 기준입니다.
 - **TradFi 무기한**: 거래소의 파생상품 가격이며 실제 주식·원자재 시장 시세가 아닙니다. 상장한 지 얼마 되지 않아 과거 데이터가 짧고, 기초 시장 휴장 시간에는 괴리가 커질 수 있습니다.
 - **합성 차트**: 서로 다른 시세와 환율을 계산한 참고값입니다. 실제 체결 가능한 가격이 아닙니다.
 - **알람**: 브라우저에서만 동작합니다. 창(탭)을 닫거나 기기가 절전 상태가 되면 울리지 않습니다. 백그라운드 탭에서는 늦을 수 있으므로 손절 등 중요한 주문 대용으로 쓰지 마세요.

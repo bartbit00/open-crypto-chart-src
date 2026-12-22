@@ -12,6 +12,7 @@ import type { LiveMarketSummary } from '../datafeed/MultiExchangeDatafeed'
 import { binanceMiniTicker } from '../datafeed/live/binanceMiniTicker'
 import { upbitLive } from '../datafeed/live/upbitLive'
 import { getMarketCapability } from '../datafeed/marketCapabilities'
+import { exchangeLabel } from '../datafeed/exchanges'
 import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
 import { catalogKeyMap, getCatalogSymbols, subscribeCatalog } from '../datafeed/symbolCatalog'
 import { COLOR_PRESETS } from '../plugins/colorPresets'
@@ -25,7 +26,7 @@ import { getAppConfig } from './config'
 import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
 import LayoutMenu from './components/LayoutMenu'
 import ReviewBar from './components/ReviewBar'
-import WatchlistPanel, { EXCHANGE_LABELS } from './components/WatchlistPanel'
+import WatchlistPanel from './components/WatchlistPanel'
 import { createReviewQueue, neighborSymbol, ReviewQueue, reviewSymbol, reviewWindow, stepReview } from './stores/reviewQueue'
 import { activeGroup, hasSymbol, hydrateSymbols, loadWatchlists, saveWatchlists, toggleSymbol, WatchlistState } from './stores/watchlistStore'
 import {
@@ -577,13 +578,13 @@ const TerminalApp: Component = () => {
           <span class="muted">{FEED_LABELS[feedStatus()]}</span>
           <span class="t-item t-main">
             <b>{activeSymbol().shortName ?? activeSymbol().ticker}</b>
-            <span class="muted">{EXCHANGE_LABELS[exchangeOf(activeSymbol())]}</span>
+            <span class="muted">{exchangeLabel(exchangeOf(activeSymbol()), activeSymbol().ticker)}</span>
             <Show when={activeQuote()} fallback={<span class="t-val">—</span>}>
               <span class="t-val">
                 {activeQuote()!.price.toLocaleString(undefined, { maximumFractionDigits: activeSymbol().pricePrecision ?? 4 })} {priceUnit()}
               </span>
               <Show when={activeQuote()!.pct !== undefined}>
-                <span class={tone(activeQuote()!.pct!)} title={exchangeOf(activeSymbol()) === 'UPBIT_KRW' ? '전일 대비' : '24시간 대비'}>
+                <span class={tone(activeQuote()!.pct!)} title={activeSymbol().priceCurrency === 'KRW' ? '전일 대비' : '24시간 대비'}>
                   {signed(activeQuote()!.pct!)}
                 </span>
               </Show>

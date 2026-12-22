@@ -27,5 +27,11 @@ export const DEFAULT_CRYPTO_SYMBOLS: SymbolInfo[] = [
   { ticker: 'KRW-SOL', shortName: 'KRW-SOL (Upbit)', name: '솔라나 원화 (업비트)', exchange: 'UPBIT_KRW', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 50, priceCurrency: 'KRW', type: 'spot' },
   // 현물
   { ticker: 'BTCUSDT', shortName: 'BTCUSDT (현물)', name: '비트코인 현물 (Binance)', exchange: 'BINANCE_SPOT', market: 'crypto', pricePrecision: 2, volumePrecision: 5, mintick: 0.01, priceCurrency: 'USDT', type: 'spot' },
-  { ticker: 'ETHUSDT', shortName: 'ETHUSDT (현물)', name: '이더리움 현물 (Binance)', exchange: 'BINANCE_SPOT', market: 'crypto', pricePrecision: 2, volumePrecision: 4, mintick: 0.01, priceCurrency: 'USDT', type: 'spot' }
+  { ticker: 'ETHUSDT', shortName: 'ETHUSDT (현물)', name: '이더리움 현물 (Binance)', exchange: 'BINANCE_SPOT', market: 'crypto', pricePrecision: 2, volumePrecision: 4, mintick: 0.01, priceCurrency: 'USDT', type: 'spot' },
+  { ticker: 'BTCUSDT', shortName: 'BTCUSDT (Bitget)', name: '비트코인 무기한 선물 (Bitget)', exchange: 'BITGET', market: 'crypto', pricePrecision: 1, volumePrecision: 4, mintick: 0.1, priceCurrency: 'USDT', type: 'futures' },
+  { ticker: 'ETHUSDT', shortName: 'ETHUSDT (Bitget)', name: '이더리움 무기한 선물 (Bitget)', exchange: 'BITGET', market: 'crypto', pricePrecision: 2, volumePrecision: 2, mintick: 0.01, priceCurrency: 'USDT', type: 'futures' },
+  { ticker: 'BTC', shortName: 'BTC (Hyperliquid)', name: '비트코인 무기한 선물 (Hyperliquid)', exchange: 'HYPERLIQUID', market: 'crypto', pricePrecision: 0, volumePrecision: 5, mintick: 1, priceCurrency: 'USDC', type: 'futures' },
+  { ticker: 'ETH', shortName: 'ETH (Hyperliquid)', name: '이더리움 무기한 선물 (Hyperliquid)', exchange: 'HYPERLIQUID', market: 'crypto', pricePrecision: 1, volumePrecision: 4, mintick: 0.1, priceCurrency: 'USDC', type: 'futures' },
+  { ticker: 'KRW-BTC', shortName: 'KRW-BTC (빗썸)', name: '비트코인 원화 (빗썸)', exchange: 'BITHUMB', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 1000, priceCurrency: 'KRW', type: 'spot' },
+  { ticker: 'KRW-ETH', shortName: 'KRW-ETH (빗썸)', name: '이더리움 원화 (빗썸)', exchange: 'BITHUMB', market: 'crypto', pricePrecision: 0, volumePrecision: 4, mintick: 1000, priceCurrency: 'KRW', type: 'spot' }
 ]

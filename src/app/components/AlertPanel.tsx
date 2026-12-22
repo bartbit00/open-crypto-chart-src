@@ -1,12 +1,12 @@
 import { Component, For, Show, createMemo, createSignal, onCleanup } from 'solid-js'
 import { alertStore, AlertDirection, AlertFireLog, AlertRepeat, AlertV2, isValidAlertPrice } from '../../alerts/alertStore'
 import { trendlinePriceAt } from '../../alerts/lineValue'
-import { exchangeOf, MarketExchange, toMarketKey } from '../../datafeed/marketKey'
+import { exchangeOf, toMarketKey } from '../../datafeed/marketKey'
 import { catalogKeyMap } from '../../datafeed/symbolCatalog'
 import { rankSymbols } from '../../search/symbolSearch'
 import { SymbolInfo } from '../../types'
 import TelegramSettings from './TelegramSettings'
-import { EXCHANGE_LABELS } from './WatchlistPanel'
+import { exchangeLabel } from '../../datafeed/exchanges'
 
 type Filter = 'active' | 'symbol' | 'history'
 
@@ -122,7 +122,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
       <form class="al-form" onSubmit={submit}>
         <div class="al-row">
           <b class="al-sym">{formSymbol().shortName ?? formSymbol().ticker}</b>
-          <span class="al-muted">{EXCHANGE_LABELS[exchangeOf(formSymbol())]}</span>
+          <span class="al-muted">{exchangeLabel(exchangeOf(formSymbol()), formSymbol().ticker)}</span>
           <Show when={picked()}>
             <button type="button" onClick={() => setPicked(null)}>현재 종목</button>
           </Show>
@@ -134,7 +134,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
               {s => (
                 <button type="button" onClick={() => { setPicked(s); setQuery('') }}>
                   <span>{s.shortName ?? s.ticker}</span>
-                  <span class="al-muted">{EXCHANGE_LABELS[exchangeOf(s)]}</span>
+                  <span class="al-muted">{exchangeLabel(exchangeOf(s), s.ticker)}</span>
                 </button>
               )}
             </For>
@@ -181,7 +181,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
                 <button type="button" class="al-link" onClick={() => props.onSelect(symbolOf(alert.symbolKey, alert.ticker))}>
                   {label(alert.symbolKey, alert.ticker)}
                 </button>
-                <span class="al-muted"> {EXCHANGE_LABELS[alert.exchange as MarketExchange]}</span>
+                <span class="al-muted"> {exchangeLabel(alert.exchange, alert.ticker)}</span>
                 <div>
                   <span class={`al-badge ${alert.kind}`}>{alert.kind === 'trendline' ? lineKind(alert) : '가격'}</span>
                   {DIRECTION_LABELS[alert.direction]}{' '}

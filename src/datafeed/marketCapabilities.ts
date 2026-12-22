@@ -1,5 +1,6 @@
 import { Period, SymbolInfo } from '../types'
-import { exchangeOf, MarketExchange } from './marketKey'
+import { getExchangeAdapter } from './exchanges/registry'
+import { exchangeOf } from './marketKey'
 
 export const UPBIT_CANDLE_UNITS = [1, 3, 5, 10, 15, 30, 60, 240]
 
@@ -17,7 +18,10 @@ export interface MarketCapability {
   rest: { maxLimit: number, queued: boolean }
 }
 
-export const MARKET_CAPABILITIES: Record<MarketExchange, MarketCapability> = {
+type StaticExchange = 'BINANCE_PERP' | 'BINANCE_SPOT' | 'BYBIT_PERP' | 'OKX_PERP' | 'UPBIT_KRW' | 'SYNTHETIC'
+
+// 이후 추가하는 거래소는 어댑터 파일에 capabilities를 둔다
+export const MARKET_CAPABILITIES: Record<StaticExchange, MarketCapability> = {
   BINANCE_PERP: {
     streamMinutes: null,
     openInterest: true,
@@ -78,8 +82,11 @@ export const MARKET_CAPABILITIES: Record<MarketExchange, MarketCapability> = {
   }
 }
 
-export function getMarketCapability (symbol: Pick<SymbolInfo, 'exchange'>): MarketCapability {
-  return MARKET_CAPABILITIES[exchangeOf(symbol)]
+export function getMarketCapability (symbol: Pick<SymbolInfo, 'exchange'> & { ticker?: string }): MarketCapability {
+  const exchange = exchangeOf(symbol)
+  const adapter = getExchangeAdapter(exchange)
+  return adapter?.capabilitiesOf?.(symbol.ticker ?? '') ?? adapter?.capabilities ??
+    MARKET_CAPABILITIES[exchange as StaticExchange] ?? MARKET_CAPABILITIES.BINANCE_PERP
 }
 
 /** 업비트 candle 스트림의 분 단위. 지원하지 않는 주기면 null (ticker로 마지막 봉을 갱신) */

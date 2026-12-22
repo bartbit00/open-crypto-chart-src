@@ -1,27 +1,26 @@
 import { Datafeed, DatafeedSubscribeCallback, ExtendedKLineData, Period, SubscribeOptions, SymbolInfo, SymbolSearchOptions } from '../types'
-import { aggregateBars, LiveTick, mergeBars, periodToMs, rollLiveBar } from './barMath'
+import { periodToMs } from './barMath'
 import { exchangeOf, MarketExchange, MarketKey, normalizeTicker, toMarketKey } from './marketKey'
-import { getMarketCapability, MARKET_CAPABILITIES, UPBIT_CANDLE_UNITS, upbitCandleUnit } from './marketCapabilities'
-import { RateLimitError, upbitQueue } from './net/rateLimitedQueue'
-import { createReconnectingSocket } from './net/reconnectingSocket'
+import { upbitQueue } from './net/rateLimitedQueue'
 import { upbitLive } from './live/upbitLive'
 import { binanceMiniTicker } from './live/binanceMiniTicker'
 import { DEFAULT_CRYPTO_SYMBOLS } from './defaultSymbols'
+import { getExchangeAdapter } from './exchanges'
+import { BINANCE_PERP_REST, BinanceMarketId, fetchBinanceKlines } from './exchanges/binance'
+import { fetchBybitKlines } from './exchanges/bybit'
+import {
+  createLiveRoller, fetchJsonOrNull, finite, rememberLastBar, shareInflight, sortAndDedupeBars, toBinanceInterval
+} from './exchanges/shared'
+import type { ExchangeQuote } from './exchanges/types'
+import { fetchUpbitJson, fetchUpbitKlines, UPBIT_REST } from './exchanges/upbit'
 import { getCatalogSymbols } from './symbolCatalog'
 import { rankSymbols, SearchCategory } from '../search/symbolSearch'
 
+export { sortAndDedupeBars, toBinanceInterval, toBybitInterval, toOkxBar } from './exchanges/shared'
+
 export type SupportedExchange = MarketExchange
 
-const BINANCE_PERP_REST = 'https://fapi.binance.com/fapi/v1'
 const BINANCE_PERP_DATA = 'https://fapi.binance.com/futures/data'
-const BINANCE_SPOT_REST = 'https://api.binance.com/api/v3'
-
-const BYBIT_REST = 'https://api.bybit.com/v5/market'
-
-const OKX_REST = 'https://www.okx.com/api/v5/market'
-const OKX_PUBLIC_REST = 'https://www.okx.com/api/v5/public'
-
-const UPBIT_REST = 'https://api.upbit.com/v1'
 
 const FX_URL = 'https://open.er-api.com/v6/latest/USD'
 const FX_SOURCE = 'open.er-api.com'
@@ -31,18 +30,8 @@ const FX_TTL_MS = 30 * 60 * 1000
 const htfCache = new Map<string, ExtendedKLineData[]>()
 const oiCache = new Map<string, { fetchedAt: number, data: Array<{ timestamp: number, oiValue: number, oiQty: number }> }>()
 const fundingCache = new Map<string, { fetchedAt: number, data: Array<{ timestamp: number, ratePct: number }> }>()
-const lastHistoryBars = new Map<string, ExtendedKLineData>()
-const inflight = new Map<string, Promise<unknown>>()
 let usdKrwCache: { fetchedAt: number, rate: number } | null = null
 let loadPriority = 10
-
-function shareInflight<T> (key: string, task: () => Promise<T>): Promise<T> {
-  const existing = inflight.get(key)
-  if (existing) return existing as Promise<T>
-  const promise = task().finally(() => inflight.delete(key))
-  inflight.set(key, promise)
-  return promise
-}
 
 export interface OpenInterestPoint {
   timestamp: number
@@ -102,18 +91,6 @@ export function getCachedFundingHistory (symbol: Pick<SymbolInfo, 'exchange' | '
 
 export { DEFAULT_CRYPTO_SYMBOLS, periodToMs }
 
-export function toBinanceInterval (period: Period): string {
-  const m = period.multiplier
-  switch (period.timespan) {
-    case 'minute': return `${m}m`
-    case 'hour': return `${m}h`
-    case 'day': return `${m}d`
-    case 'week': return `${m}w`
-    case 'month': return `${m}M`
-    default: return '15m'
-  }
-}
-
 export function toBinanceOiPeriod (period: Period): string {
   const mins = periodToMs(period) / 60000
   if (mins <= 5) return '5m'
@@ -124,39 +101,6 @@ export function toBinanceOiPeriod (period: Period): string {
   if (mins <= 240) return '4h'
   if (mins <= 720) return '12h'
   return '1d'
-}
-
-export function toBybitInterval (period: Period): string {
-  const m = period.multiplier
-  switch (period.timespan) {
-    case 'minute': return String(m)
-    case 'hour': return String(m * 60)
-    case 'day': return 'D'
-    case 'week': return 'W'
-    case 'month': return 'M'
-    default: return '15'
-  }
-}
-
-export function toOkxBar (period: Period): string {
-  const m = period.multiplier
-  switch (period.timespan) {
-    case 'minute': return `${m}m`
-    case 'hour': return `${m}H`
-    case 'day': return `${m}D`
-    case 'week': return `${m}W`
-    case 'month': return `${m}M`
-    default: return '15m'
-  }
-}
-
-export function sortAndDedupeBars (bars: ExtendedKLineData[]): ExtendedKLineData[] {
-  const map = new Map<number, ExtendedKLineData>()
-  for (const b of bars) {
-    if (!Number.isFinite(b.timestamp) || !Number.isFinite(b.close)) continue
-    map.set(b.timestamp, b)
-  }
-  return Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp)
 }
 
 export function buildKimpCandles (
@@ -213,20 +157,6 @@ export function buildGapCandles (
     })
   }
   return sortAndDedupeBars(out)
-}
-
-function parseBinanceKlineRows (rows: unknown[]): ExtendedKLineData[] {
-  if (!Array.isArray(rows)) return []
-  return rows.map((row: any) => ({
-    timestamp: Number(row[0]),
-    open: parseFloat(row[1]),
-    high: parseFloat(row[2]),
-    low: parseFloat(row[3]),
-    close: parseFloat(row[4]),
-    volume: parseFloat(row[5]),
-    turnover: parseFloat(row[7]),
-    takerBuyVolume: row[9] !== undefined ? parseFloat(row[9]) : undefined
-  }))
 }
 
 export function fetchUsdKrwRate (): Promise<FxSnapshot> {
@@ -310,38 +240,10 @@ export async function fetchBinanceFundingHistory (ticker: string): Promise<Fundi
   })
 }
 
-async function fetchJson (url: string): Promise<any> {
-  try {
-    const res = await fetch(url)
-    return res.ok ? await res.json() : null
-  } catch {
-    return null
-  }
-}
-
-async function fetchUpbitJson (url: string): Promise<any> {
-  let res: Response
-  try {
-    res = await fetch(url)
-  } catch {
-    // 업비트 429 응답은 CORS 헤더가 없어 브라우저에서 네트워크 오류로 보일 수 있다
-    throw new RateLimitError('Upbit fetch failed')
-  }
-  if (res.status === 429) throw new RateLimitError()
-  return res.ok ? res.json() : null
-}
-
-type Quote = Pick<LiveMarketSummary, 'lastPrice' | 'change24hPct' | 'quoteVolume24h' | 'fundingRatePct' | 'nextFundingTime'>
-
 interface UpbitQuote {
   price: number
   changePct: number
   accTradePrice24h: number
-}
-
-const finite = (value: unknown): number | undefined => {
-  const n = typeof value === 'string' ? parseFloat(value) : Number(value ?? NaN)
-  return Number.isFinite(n) ? n : undefined
 }
 
 /** 업비트 시세: WebSocket 캐시를 우선하고, 받지 못한 종목만 REST 큐로 조회 */
@@ -377,65 +279,16 @@ async function fetchUpbitQuotes (codes: string[]): Promise<Map<string, UpbitQuot
 
 async function fetchBinancePerpPrice (ticker: string): Promise<number | undefined> {
   return binanceMiniTicker.getTicker(ticker)?.price ??
-    finite((await fetchJson(`${BINANCE_PERP_REST}/ticker/price?symbol=${encodeURIComponent(ticker)}`))?.price)
+    finite((await fetchJsonOrNull(`${BINANCE_PERP_REST}/ticker/price?symbol=${encodeURIComponent(ticker)}`))?.price)
 }
 
-async function fetchBybitQuote (ticker: string): Promise<Quote> {
-  const json = await fetchJson(`${BYBIT_REST}/tickers?category=linear&symbol=${encodeURIComponent(ticker)}`)
-  const row = json?.result?.list?.[0]
-  if (!row) return {}
-  const change = finite(row.price24hPcnt)
-  const funding = finite(row.fundingRate)
-  return {
-    lastPrice: finite(row.lastPrice),
-    change24hPct: change === undefined ? undefined : change * 100,
-    quoteVolume24h: finite(row.turnover24h),
-    fundingRatePct: funding === undefined ? undefined : funding * 100,
-    nextFundingTime: finite(row.nextFundingTime)
+/** 한 거래소의 조회 오류가 요약 전체를 깨지 않게 비운다 */
+async function fetchExchangeQuote (ex: SupportedExchange, ticker: string, skipPrice: boolean): Promise<ExchangeQuote> {
+  try {
+    return await getExchangeAdapter(ex)?.fetchQuote?.(ticker, skipPrice) ?? {}
+  } catch {
+    return {}
   }
-}
-
-async function fetchExchangeQuote (ex: SupportedExchange, ticker: string, skipPrice: boolean): Promise<Quote> {
-  const symbolParam = encodeURIComponent(ticker)
-  if (ex === 'BINANCE_PERP') {
-    const [day, premium] = await Promise.all([
-      skipPrice ? null : fetchJson(`${BINANCE_PERP_REST}/ticker/24hr?symbol=${symbolParam}`),
-      fetchJson(`${BINANCE_PERP_REST}/premiumIndex?symbol=${symbolParam}`)
-    ])
-    const funding = finite(premium?.lastFundingRate)
-    return {
-      lastPrice: finite(day?.lastPrice),
-      change24hPct: finite(day?.priceChangePercent),
-      quoteVolume24h: finite(day?.quoteVolume),
-      fundingRatePct: funding === undefined ? undefined : funding * 100,
-      nextFundingTime: finite(premium?.nextFundingTime)
-    }
-  }
-  if (ex === 'BINANCE_SPOT') {
-    const day = await fetchJson(`${BINANCE_SPOT_REST}/ticker/24hr?symbol=${symbolParam}`)
-    return {
-      lastPrice: finite(day?.lastPrice),
-      change24hPct: finite(day?.priceChangePercent),
-      quoteVolume24h: finite(day?.quoteVolume)
-    }
-  }
-  if (ex === 'BYBIT_PERP') return fetchBybitQuote(ticker)
-  if (ex === 'OKX_PERP') {
-    const [tick, fundingJson] = await Promise.all([
-      fetchJson(`${OKX_REST}/ticker?instId=${symbolParam}`),
-      fetchJson(`${OKX_PUBLIC_REST}/funding-rate?instId=${symbolParam}`)
-    ])
-    const last = finite(tick?.data?.[0]?.last)
-    const open = finite(tick?.data?.[0]?.open24h)
-    const funding = finite(fundingJson?.data?.[0]?.fundingRate)
-    return {
-      lastPrice: last,
-      change24hPct: last !== undefined && open ? ((last - open) / open) * 100 : undefined,
-      fundingRatePct: funding === undefined ? undefined : funding * 100,
-      nextFundingTime: finite(fundingJson?.data?.[0]?.fundingTime)
-    }
-  }
-  return {}
 }
 
 /** 합성 종목의 현재값. ticker는 KIMP:<coin> | GAP:BTC_BYBIT_BINANCE | RATIO:ETHBTC */
@@ -470,7 +323,7 @@ export async function fetchLiveMarketSummary (symbol: SymbolInfo, options: { ski
   } else if (kimpCoin) {
     summary.lastPrice = syntheticValue(clean, upbit.get(`KRW-${kimpCoin}`)?.price, await fetchBinancePerpPrice(`${kimpCoin}USDT`), fx.rate)
   } else if (clean === 'GAP:BTC_BYBIT_BINANCE') {
-    summary.lastPrice = syntheticValue(clean, (await fetchBybitQuote('BTCUSDT')).lastPrice, btcUsd, null)
+    summary.lastPrice = syntheticValue(clean, (await fetchExchangeQuote('BYBIT_PERP', 'BTCUSDT', false)).lastPrice, btcUsd, null)
   } else if (clean === 'RATIO:ETHBTC') {
     summary.lastPrice = syntheticValue(clean, await fetchBinancePerpPrice('ETHUSDT'), btcUsd, null)
   }
@@ -486,240 +339,12 @@ export async function fetchLiveMarketSummary (symbol: SymbolInfo, options: { ski
 
 const periodKey = (period: Period): string => `${period.multiplier}${period.timespan}`
 
-function rememberLastBar (symbol: SymbolInfo, period: Period, bars: ExtendedKLineData[]): void {
-  const last = bars[bars.length - 1]
-  if (!last) return
-  const key = `${toMarketKey(symbol)}:${periodKey(period)}`
-  const prev = lastHistoryBars.get(key)
-  if (!prev || last.timestamp >= prev.timestamp) lastHistoryBars.set(key, { ...last })
-}
-
-/** 과거 조회의 마지막 봉을 씨앗으로 실시간 체결가를 이어 붙인다 */
-function createLiveRoller (symbol: SymbolInfo, period: Period): (tick: LiveTick) => ExtendedKLineData | null {
-  const key = `${toMarketKey(symbol)}:${periodKey(period)}`
-  let seen: ExtendedKLineData | undefined
-  let current: ExtendedKLineData | undefined
-  return tick => {
-    const seed = lastHistoryBars.get(key)
-    if (seed && seed !== seen) {
-      seen = seed
-      if (!current || seed.timestamp >= current.timestamp) current = { ...seed }
-    }
-    if (!current || tick.ts < current.timestamp) return null
-    let stepMs = periodToMs(period)
-    if (period.timespan === 'month') {
-      const start = new Date(current.timestamp)
-      const next = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + period.multiplier, 1)
-      stepMs = tick.ts >= next ? next - current.timestamp : Infinity
-    }
-    current = rollLiveBar(current, tick, stepMs)
-    return { ...current }
-  }
-}
-
-/** Binance·Bybit·OKX kline 스트림 */
-function connectKlineStream (
-  symbol: SymbolInfo,
-  period: Period,
-  callback: DatafeedSubscribeCallback,
-  onResync?: () => void
-): () => void {
-  const ex = exchangeOf(symbol)
-  const clean = normalizeBaseTicker(symbol)
-  const { ws } = getMarketCapability(symbol)
-  if (ws.kind !== 'kline' || !ws.url) return () => {}
-
-  let url = ws.url
-  let subscribePayload: string | null = null
-  if (ex === 'BINANCE_SPOT' || ex === 'BINANCE_PERP') {
-    url = `${ws.url}/${clean.toLowerCase()}@kline_${toBinanceInterval(period)}`
-  } else if (ex === 'BYBIT_PERP') {
-    subscribePayload = JSON.stringify({ op: 'subscribe', args: [`kline.${toBybitInterval(period)}.${clean}`] })
-  } else {
-    subscribePayload = JSON.stringify({ op: 'subscribe', args: [{ channel: `candle${toOkxBar(period)}`, instId: clean }] })
-  }
-
-  const socket = createReconnectingSocket({
-    url,
-    heartbeat: ws.heartbeat,
-    staleTimeoutMs: ws.staleTimeoutMs,
-    onOpen: send => {
-      if (subscribePayload) send(subscribePayload)
-    },
-    onReconnected: onResync,
-    onMessage: data => {
-      try {
-        const msg = JSON.parse(String(data))
-        if (ex === 'BINANCE_SPOT' || ex === 'BINANCE_PERP') {
-          const k = msg?.k
-          if (!k) return
-          callback({
-            timestamp: Number(k.t),
-            open: parseFloat(k.o),
-            high: parseFloat(k.h),
-            low: parseFloat(k.l),
-            close: parseFloat(k.c),
-            volume: parseFloat(k.v),
-            turnover: parseFloat(k.q),
-            takerBuyVolume: k.V !== undefined ? parseFloat(k.V) : undefined
-          })
-        } else if (ex === 'BYBIT_PERP') {
-          const item = Array.isArray(msg?.data) ? msg.data[0] : null
-          if (!item) return
-          callback({
-            timestamp: Number(item.start),
-            open: parseFloat(item.open),
-            high: parseFloat(item.high),
-            low: parseFloat(item.low),
-            close: parseFloat(item.close),
-            volume: parseFloat(item.volume),
-            turnover: parseFloat(item.turnover)
-          })
-        } else {
-          const item = Array.isArray(msg?.data) ? msg.data[0] : null
-          if (!Array.isArray(item)) return
-          callback({
-            timestamp: Number(item[0]),
-            open: parseFloat(item[1]),
-            high: parseFloat(item[2]),
-            low: parseFloat(item[3]),
-            close: parseFloat(item[4]),
-            volume: parseFloat(item[5]),
-            turnover: parseFloat(item[7])
-          })
-        }
-      } catch {
-        // ignore malformed tick
-      }
-    }
-  })
-  return () => socket.close()
-}
-
 export default class MultiExchangeDatafeed implements Datafeed {
   private _dispose: (() => void) | null = null
 
   async searchSymbols (search?: string, options: SymbolSearchOptions = {}): Promise<SymbolInfo[]> {
     const all = await getCatalogSymbols()
     return rankSymbols(search ?? '', all, { category: options.category as SearchCategory | undefined }).slice(0, 60)
-  }
-
-  private async _fetchBinanceKlines (
-    market: 'BINANCE_PERP' | 'BINANCE_SPOT',
-    ticker: string,
-    interval: string,
-    startTime?: number,
-    endTime?: number,
-    limit = 1000
-  ): Promise<ExtendedKLineData[]> {
-    const base = market === 'BINANCE_SPOT' ? BINANCE_SPOT_REST : BINANCE_PERP_REST
-    const params = new URLSearchParams({
-      symbol: ticker,
-      interval,
-      limit: String(Math.min(1000, Math.max(1, limit)))
-    })
-    if (typeof startTime === 'number' && startTime > 0) params.set('startTime', String(Math.floor(startTime)))
-    if (typeof endTime === 'number' && endTime > 0) params.set('endTime', String(Math.floor(endTime)))
-    const url = `${base}/klines?${params.toString()}`
-    return shareInflight(url, async () => {
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`Binance HTTP ${res.status}`)
-      return sortAndDedupeBars(parseBinanceKlineRows(await res.json()))
-    })
-  }
-
-  private async _fetchBybitKlines (ticker: string, period: Period, endTime: number, limit = 500): Promise<ExtendedKLineData[]> {
-    const iv = toBybitInterval(period)
-    const params = new URLSearchParams({
-      category: 'linear',
-      symbol: ticker.replace(/\.BYBIT$/i, '').toUpperCase(),
-      interval: iv,
-      end: String(Math.floor(endTime)),
-      limit: String(Math.min(1000, limit))
-    })
-    const res = await fetch(`${BYBIT_REST}/kline?${params.toString()}`)
-    const json = await res.json()
-    const rows = json?.result?.list
-    if (!Array.isArray(rows)) return []
-    const bars: ExtendedKLineData[] = rows.map((r: any) => ({
-      timestamp: Number(r[0]),
-      open: parseFloat(r[1]),
-      high: parseFloat(r[2]),
-      low: parseFloat(r[3]),
-      close: parseFloat(r[4]),
-      volume: parseFloat(r[5]),
-      turnover: parseFloat(r[6])
-    }))
-    return sortAndDedupeBars(bars)
-  }
-
-  private async _fetchOkxKlines (ticker: string, period: Period, endTime: number, limit = 300): Promise<ExtendedKLineData[]> {
-    const bar = toOkxBar(period)
-    const params = new URLSearchParams({
-      instId: ticker.toUpperCase(),
-      bar,
-      after: String(Math.floor(endTime + 1)),
-      limit: String(Math.min(300, limit))
-    })
-    const res = await fetch(`${OKX_REST}/candles?${params.toString()}`)
-    const json = await res.json()
-    const rows = json?.data
-    if (!Array.isArray(rows)) return []
-    const bars: ExtendedKLineData[] = rows.map((r: any) => ({
-      timestamp: Number(r[0]),
-      open: parseFloat(r[1]),
-      high: parseFloat(r[2]),
-      low: parseFloat(r[3]),
-      close: parseFloat(r[4]),
-      volume: parseFloat(r[5]),
-      turnover: parseFloat(r[7])
-    }))
-    return sortAndDedupeBars(bars)
-  }
-
-  private async _fetchUpbitKlines (ticker: string, period: Period, endTime: number, count = 200, priority = 1): Promise<ExtendedKLineData[]> {
-    let path: string
-    // 업비트가 직접 주지 않는 주기(2H 등)는 더 작은 봉을 받아 factor개씩 합산
-    let factor = 1
-    if (period.timespan === 'week') {
-      path = 'candles/weeks'
-    } else if (period.timespan === 'month') {
-      path = 'candles/months'
-    } else if (period.timespan === 'minute' || period.timespan === 'hour') {
-      const minutes = period.timespan === 'hour' ? period.multiplier * 60 : period.multiplier
-      const unit = [...UPBIT_CANDLE_UNITS].reverse().find(u => minutes % u === 0) ?? 1
-      path = `candles/minutes/${unit}`
-      factor = minutes / unit
-    } else {
-      path = 'candles/days'
-      factor = period.multiplier
-    }
-    const requested = Math.min(MARKET_CAPABILITIES.UPBIT_KRW.rest.maxLimit, Math.max(1, count * factor))
-    // 업비트 to는 해당 시각 미포함이라 1초를 더해 endTime에 열린 봉까지 받는다
-    const isoTo = new Date(Math.floor(endTime / 1000) * 1000 + 1000).toISOString().replace(/\.\d+Z$/, 'Z')
-    const params = new URLSearchParams({
-      market: ticker.toUpperCase(),
-      to: isoTo,
-      count: String(requested)
-    })
-    const url = `${UPBIT_REST}/${path}?${params.toString()}`
-    const rows = await upbitQueue.schedule(url, () => fetchUpbitJson(url), priority)
-    if (!Array.isArray(rows)) return []
-    const raw = mergeBars([], rows.map((r: any) => ({
-      timestamp: new Date(`${r.candle_date_time_utc}Z`).getTime(),
-      open: Number(r.opening_price),
-      high: Number(r.high_price),
-      low: Number(r.low_price),
-      close: Number(r.trade_price),
-      volume: Number(r.candle_acc_trade_volume),
-      turnover: Number(r.candle_acc_trade_price)
-    })))
-    if (factor === 1 || raw.length === 0) return raw
-    const stepMs = periodToMs(period)
-    const bars = aggregateBars(raw, stepMs)
-    // 조회 한도에 잘린 맨 앞 묶음은 값이 불완전하므로 버린다
-    const truncated = rows.length >= requested && raw[0].timestamp !== bars[0].timestamp
-    return truncated ? bars.slice(1) : bars
   }
 
   private async _fetchSyntheticKlines (symbol: SymbolInfo, period: Period, from: number, to: number, priority = 1): Promise<ExtendedKLineData[]> {
@@ -733,22 +358,22 @@ export default class MultiExchangeDatafeed implements Datafeed {
       const upbitCount = Math.min(200, Math.max(2, Math.ceil((to - safeStart) / stepMs) + 1))
       const [fx, upbitBars, binanceBars] = await Promise.all([
         fetchUsdKrwRate(),
-        this._fetchUpbitKlines(`KRW-${coin}`, period, to, upbitCount, priority),
-        this._fetchBinanceKlines('BINANCE_PERP', `${coin}USDT`, interval, safeStart, to, 250)
+        fetchUpbitKlines(`KRW-${coin}`, period, to, upbitCount, priority),
+        fetchBinanceKlines('BINANCE_PERP', `${coin}USDT`, interval, safeStart, to, 250)
       ])
       return fx.rate === null ? [] : buildKimpCandles(upbitBars, binanceBars, fx.rate)
     }
     if (t === 'GAP:BTC_BYBIT_BINANCE') {
       const [bybitBars, binanceBars] = await Promise.all([
-        this._fetchBybitKlines('BTCUSDT', period, to, 300),
-        this._fetchBinanceKlines('BINANCE_PERP', 'BTCUSDT', interval, Math.max(from, to - 300 * stepMs), to, 300)
+        fetchBybitKlines('BTCUSDT', period, to, 300),
+        fetchBinanceKlines('BINANCE_PERP', 'BTCUSDT', interval, Math.max(from, to - 300 * stepMs), to, 300)
       ])
       return buildGapCandles(bybitBars, binanceBars, 'bps')
     }
     if (t === 'RATIO:ETHBTC') {
       const [ethBars, btcBars] = await Promise.all([
-        this._fetchBinanceKlines('BINANCE_PERP', 'ETHUSDT', interval, Math.max(from, to - 500 * stepMs), to, 500),
-        this._fetchBinanceKlines('BINANCE_PERP', 'BTCUSDT', interval, Math.max(from, to - 500 * stepMs), to, 500)
+        fetchBinanceKlines('BINANCE_PERP', 'ETHUSDT', interval, Math.max(from, to - 500 * stepMs), to, 500),
+        fetchBinanceKlines('BINANCE_PERP', 'BTCUSDT', interval, Math.max(from, to - 500 * stepMs), to, 500)
       ])
       return buildGapCandles(ethBars, btcBars, 'ratio')
     }
@@ -762,10 +387,10 @@ export default class MultiExchangeDatafeed implements Datafeed {
 
     if (ex === 'BINANCE_PERP' || ex === 'BINANCE_SPOT') {
       tasks.push(
-        this._fetchBinanceKlines(ex, clean, '4h', undefined, undefined, 300).then(bars => {
+        fetchBinanceKlines(ex as BinanceMarketId, clean, '4h', undefined, undefined, 300).then(bars => {
           if (bars.length > 0) setCachedHtfBars(symbol, '4h', bars)
         }),
-        this._fetchBinanceKlines(ex, clean, '1h', undefined, undefined, 300).then(bars => {
+        fetchBinanceKlines(ex as BinanceMarketId, clean, '1h', undefined, undefined, 300).then(bars => {
           if (bars.length > 0) setCachedHtfBars(symbol, '1h', bars)
         })
       )
@@ -795,29 +420,15 @@ export default class MultiExchangeDatafeed implements Datafeed {
 
   private async _loadHistory (symbol: SymbolInfo, period: Period, from: number, to: number, withAux = true): Promise<ExtendedKLineData[]> {
     const ex = exchangeOf(symbol)
-    const clean = normalizeBaseTicker(symbol)
     const stepMs = periodToMs(period)
-    const safeStart = Math.max(from, to - 999 * stepMs)
     // 최신 구간 조회는 나중 요청일수록 먼저 (종목을 빠르게 바꿀 때 지금 보는 차트 우선)
     const priority = to >= Date.now() - 2 * stepMs ? ++loadPriority : 1
 
     try {
       const auxPromise = withAux ? this.prefetchAuxData(symbol, period) : Promise.resolve()
-      let barsPromise: Promise<ExtendedKLineData[]>
-
-      if (ex === 'BINANCE_SPOT') {
-        barsPromise = this._fetchBinanceKlines('BINANCE_SPOT', clean, toBinanceInterval(period), safeStart, to, 1000)
-      } else if (ex === 'BYBIT_PERP') {
-        barsPromise = this._fetchBybitKlines(clean, period, to, 500)
-      } else if (ex === 'OKX_PERP') {
-        barsPromise = this._fetchOkxKlines(clean, period, to, 300)
-      } else if (ex === 'UPBIT_KRW') {
-        barsPromise = this._fetchUpbitKlines(clean, period, to, 200, priority)
-      } else if (ex === 'SYNTHETIC') {
-        barsPromise = this._fetchSyntheticKlines(symbol, period, from, to, priority)
-      } else {
-        barsPromise = this._fetchBinanceKlines('BINANCE_PERP', clean, toBinanceInterval(period), safeStart, to, 1000)
-      }
+      const barsPromise = ex === 'SYNTHETIC'
+        ? this._fetchSyntheticKlines(symbol, period, from, to, priority)
+        : getExchangeAdapter(ex)!.fetchHistory({ symbol, period, from, to, priority })
 
       const [bars] = await Promise.all([barsPromise, auxPromise])
       return bars
@@ -838,32 +449,19 @@ export default class MultiExchangeDatafeed implements Datafeed {
       : undefined
 
     const ex = exchangeOf(symbol)
-    let off: () => void
-    if (ex === 'UPBIT_KRW') off = this._subscribeUpbit(symbol, period, emit, resync)
-    else if (ex === 'SYNTHETIC') off = this._subscribeSynthetic(symbol, period, emit, resync)
-    else off = connectKlineStream(symbol, period, emit, resync)
+    let off: () => void = () => {}
+    try {
+      off = ex === 'SYNTHETIC'
+        ? this._subscribeSynthetic(symbol, period, emit, resync)
+        : getExchangeAdapter(ex)!.subscribeKline(symbol, period, emit, resync)
+    } catch {
+      // 한 거래소 구독 실패가 화면 전체를 멈추지 않게 한다
+    }
 
     this._dispose = () => {
       active = false
       off()
     }
-  }
-
-  private _subscribeUpbit (symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback, onResync?: () => void): () => void {
-    const code = normalizeBaseTicker(symbol)
-    const unit = upbitCandleUnit(period)
-    const roll = createLiveRoller(symbol, period)
-    const offs = [
-      unit !== null
-        ? upbitLive.subscribeCandle(code, unit, callback)
-        : upbitLive.subscribeTicker(code, ticker => {
-          // 스냅샷의 마지막 체결량은 과거 조회에 이미 포함돼 있다
-          const bar = roll({ price: ticker.price, ts: ticker.tradeTs, volume: ticker.isSnapshot ? 0 : ticker.tradeVolume })
-          if (bar) callback(bar)
-        })
-    ]
-    if (onResync) offs.push(upbitLive.onReconnected(onResync))
-    return () => offs.forEach(off => off())
   }
 
   /** 두 다리의 실시간 시세로 마지막 봉을 갱신하고 60초마다 REST 값으로 보정 */
@@ -908,7 +506,7 @@ export default class MultiExchangeDatafeed implements Datafeed {
       watchBinance(null, `${coin}USDT`)
       fetchUsdKrwRate().then(fx => { usdKrw = fx.rate })
     } else if (t === 'GAP:BTC_BYBIT_BINANCE') {
-      offs.push(connectKlineStream({ exchange: 'BYBIT_PERP', ticker: 'BTCUSDT' }, period, bar => { a = bar.close }, onResync))
+      offs.push(getExchangeAdapter('BYBIT_PERP')!.subscribeKline({ exchange: 'BYBIT_PERP', ticker: 'BTCUSDT' }, period, bar => { a = bar.close }, onResync))
       watchBinance(null, 'BTCUSDT')
     } else if (t === 'RATIO:ETHBTC') {
       watchBinance('ETHUSDT', 'BTCUSDT')

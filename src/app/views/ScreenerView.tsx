@@ -5,12 +5,12 @@ import { applyPreset, findPreset, SCREENER_PRESETS } from '../../screener/preset
 import { screenerSource } from '../../screener/sources'
 import {
   ScreenerAssetFilter, ScreenerExchange, ScreenerGridSize, ScreenerGridTf, ScreenerQuery, ScreenerResult,
-  ScreenerRow, ScreenerSortKey, SCREENER_EXCHANGES
+  ScreenerRow, ScreenerSortKey
 } from '../../screener/types'
 import { serializeScreenerQuery } from '../../screener/urlCodec'
 import { ColorPreset, FavoriteControls } from '../../types'
 import MiniCandleCanvas from '../components/MiniCandleCanvas'
-import { EXCHANGE_LABELS } from '../components/WatchlistPanel'
+import { exchangeLabel, getExchangeAdapter, screenerExchanges } from '../../datafeed/exchanges'
 
 const TABLE_PAGE_SIZE = 100
 
@@ -39,7 +39,7 @@ const signed = (value: number, digits = 2): string => `${value >= 0 ? '+' : ''}$
 const funding = (value: number | null): string => value === null ? '—' : signed(value, 4)
 const tone = (value: number | null): string => value === null ? '' : value >= 0 ? 'pos' : 'neg'
 const price = (row: ScreenerRow): string =>
-  row.price.toLocaleString(undefined, { maximumFractionDigits: row.symbol.pricePrecision ?? 4 })
+  (row.symbol.priceCurrency === 'KRW' ? '₩' : '') + row.price.toLocaleString(undefined, { maximumFractionDigits: row.symbol.pricePrecision ?? 4 })
 const nameOf = (row: ScreenerRow): string => row.symbol.shortName ?? row.symbol.ticker
 
 /** 차트 작업판에 다녀와도 조건·페이지·스크롤이 남도록 화면 밖에서 들고 있는 상태 */
@@ -138,7 +138,7 @@ const MiniCard: Component<CardProps> = props => {
         <Star row={props.row} favorites={props.view.favorites} />
         <b>{nameOf(props.row)}</b>
         <span class="sc-ko">{props.row.symbol.koName}</span>
-        <span class="sc-badge">{EXCHANGE_LABELS[props.row.exchange]}</span>
+        <span class="sc-badge">{exchangeLabel(props.row.exchange, props.row.symbol.ticker)}</span>
       </div>
       <div class="sc-card-stats">
         <b>{price(props.row)}</b>
@@ -249,7 +249,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
 
   const toggleExchange = (exchange: ScreenerExchange): void => {
     const on = query().exchanges.includes(exchange)
-    setFilter({ exchanges: SCREENER_EXCHANGES.filter(e => e === exchange ? !on : query().exchanges.includes(e)) })
+    setFilter({ exchanges: screenerExchanges().filter(e => e === exchange ? !on : query().exchanges.includes(e)) })
   }
 
   const activeFilters = createMemo(() =>
@@ -259,13 +259,20 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
     const q = query()
     const list: string[] = []
     const data = session.data()
-    if (data?.failed.length) list.push(`${data.failed.map(e => EXCHANGE_LABELS[e]).join(', ')} 시세를 받지 못해 제외했습니다`)
+    if (data?.failed.length) list.push(`${data.failed.map(e => exchangeLabel(e)).join(', ')} 시세를 받지 못해 제외했습니다`)
     if (data?.missing.length) list.push(`${data.missing.join(', ')} 미수신`)
     if (q.minOiUsd !== null || q.maxOiUsd !== null || q.sortBy === 'openInterestUsd') {
       list.push('Binance는 일괄 미결제약정이 없어 —로 표시됩니다')
     }
     if (q.minFundingPct !== null || q.maxFundingPct !== null || q.sortBy === 'fundingRatePct') {
       list.push('OKX는 일괄 펀딩비가 없어 —로 표시됩니다')
+    }
+    const byFunding = q.minFundingPct !== null || q.maxFundingPct !== null || q.sortBy === 'fundingRatePct'
+    for (const exchange of new Set(data?.rows.map(r => r.exchange))) {
+      if (q.exchanges.length > 0 && !q.exchanges.includes(exchange)) continue
+      const screener = getExchangeAdapter(exchange)?.screener
+      if (screener?.note) list.push(screener.note)
+      if (byFunding && screener?.fundingNote) list.push(screener.fundingNote)
     }
     return list
   })
@@ -315,10 +322,10 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
         />
         <div class="sc-group" role="group" aria-label="거래소">
           <button type="button" classList={{ active: query().exchanges.length === 0 }} onClick={() => setFilter({ exchanges: [] })}>전체</button>
-          <For each={SCREENER_EXCHANGES}>
+          <For each={screenerExchanges()}>
             {ex => (
               <button type="button" classList={{ active: query().exchanges.includes(ex) }} onClick={() => toggleExchange(ex)}>
-                {EXCHANGE_LABELS[ex].split(' ')[0]}
+                {exchangeLabel(ex).split(' ')[0]}
               </button>
             )}
           </For>
@@ -447,7 +454,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
           when={rows().length > 0}
           fallback={
             <div class="sc-empty">
-              {loading() ? '세 거래소 시세를 불러오는 중입니다' : session.data() ? '조건에 맞는 종목이 없습니다' : '새로고침을 눌러 다시 시도해 주세요'}
+              {loading() ? '거래소 시세를 불러오는 중입니다' : session.data() ? '조건에 맞는 종목이 없습니다' : '새로고침을 눌러 다시 시도해 주세요'}
             </div>
           }
         >
@@ -503,7 +510,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
                       <td class="sc-name-col">
                         <b>{nameOf(row)}</b>
                         <span class="sc-ko">{row.symbol.koName}</span>
-                        <span class="sc-badge">{EXCHANGE_LABELS[row.exchange]}{row.assetClass === 'tradfi' ? ' · TradFi' : ''}</span>
+                        <span class="sc-badge">{exchangeLabel(row.exchange, row.symbol.ticker)}{row.assetClass === 'tradfi' ? ' · TradFi' : ''}</span>
                       </td>
                       <td>{price(row)}</td>
                       <td class={tone(row.change24hPct)}>{signed(row.change24hPct)}</td>
