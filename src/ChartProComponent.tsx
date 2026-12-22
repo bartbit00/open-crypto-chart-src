@@ -54,6 +54,8 @@ import {
   sendBrowserAndWebhookAlert
 } from './plugins/priceAlert'
 import { UndoStack } from './storage/undoManager'
+import { createChartSession } from './chart/chartSession'
+import { periodToMs } from './datafeed/MultiExchangeDatafeed'
 import {
   SavedDrawing,
   exportDrawingsJson,
@@ -115,7 +117,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   let priceUnitDom: HTMLElement
   let loading = false
-  let currentBars: ExtendedKLineData[] = []
+  const session = createChartSession()
+  let loadingMoreGen = -1
+  let resyncGen = -1
+  let resyncRetryAt = 0
+  let pendingTick: ExtendedKLineData | undefined
 
   const activeOverlayIds = new Set<string>()
   const savedOverlayMap = new Map<string, SavedDrawing>()
@@ -222,7 +228,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         unregisterOverlayBarsProvider(id)
         continue
       }
-      const serialized = serializeOverlay(ov, savedOverlayMap.get(id), currentBars)
+      const serialized = serializeOverlay(ov, savedOverlayMap.get(id), session.bars)
       if (serialized) {
         savedOverlayMap.set(id, serialized)
         nextList.push(serialized)
@@ -331,7 +337,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           activeOverlayIds.add(createdId)
           savedOverlayMap.set(createdId, { ...item, id: createdId })
           if (item.name === 'fixedRangeVp') {
-            registerOverlayBarsProvider(createdId, () => currentBars)
+            registerOverlayBarsProvider(createdId, () => session.bars)
           }
         }
       }
@@ -354,7 +360,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     if (typeof createdId === 'string') {
       activeOverlayIds.add(createdId)
       if (overlay.name === 'fixedRangeVp') {
-        registerOverlayBarsProvider(createdId, () => currentBars)
+        registerOverlayBarsProvider(createdId, () => session.bars)
       }
       persistDrawings()
       return createdId
@@ -376,13 +382,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     for (const d of parsed) mergedMap.set(d.id, d)
     const merged = Array.from(mergedMap.values())
     saveDrawingsToStorage(props.storageKey, symbol(), merged)
-    applyDrawingsSnapshot(merged, currentBars, false)
+    applyDrawingsSnapshot(merged, session.bars, false)
     undoStack.push(merged)
     return parsed.length
   }
 
   const clearDrawings = () => {
-    applyDrawingsSnapshot([], currentBars, false)
+    applyDrawingsSnapshot([], session.bars, false)
     undoStack.push([])
   }
 
@@ -396,25 +402,26 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   }
 
   const renderReplaySlice = (cursor: number) => {
-    if (!widget || currentBars.length === 0) return
-    const clamped = Math.max(10, Math.min(currentBars.length, cursor))
-    const slice = currentBars.slice(0, clamped)
+    if (!widget || session.bars.length === 0) return
+    const clamped = Math.max(10, Math.min(session.bars.length, cursor))
+    const slice = session.chartData(clamped)
     setReplayCursor(clamped)
-    setReplayTotal(currentBars.length)
+    setReplayTotal(session.bars.length)
     setReplayTime(slice[slice.length - 1]?.timestamp)
     widget.applyNewData(slice, false)
-    if (clamped >= currentBars.length) {
+    if (clamped >= session.bars.length) {
       stopReplayTimer()
     }
   }
 
   const enterReplay = (startIndex?: number) => {
-    if (currentBars.length < 30) return
+    if (session.bars.length < 30) return
     stopReplayTimer()
     setReplayActive(true)
+    session.setReplay(true)
     const startIdx = typeof startIndex === 'number' && Number.isFinite(startIndex)
-      ? Math.max(10, Math.min(currentBars.length - 1, Math.round(startIndex)))
-      : Math.max(20, Math.floor(currentBars.length * 0.7))
+      ? Math.max(10, Math.min(session.bars.length - 1, Math.round(startIndex)))
+      : Math.max(20, Math.floor(session.bars.length * 0.7))
     renderReplaySlice(startIdx)
   }
 
@@ -584,8 +591,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
     if (!sameSym) setSymbol(shared.symbol)
     if (!samePer) setPeriod(shared.period)
-    if (sameSym && samePer && currentBars.length > 0) {
-      applyDrawingsSnapshot(shared.drawings, currentBars, false)
+    if (sameSym && samePer && session.bars.length > 0) {
+      applyDrawingsSnapshot(shared.drawings, session.bars, false)
     }
 
     const symLabel = shared.symbol.shortName ?? shared.symbol.ticker
@@ -641,7 +648,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
     const converted = widget.convertFromPixel([{ x, y }], { paneId: 'candle_pane', absolute: true })
     const point = Array.isArray(converted) ? converted[0] : converted
-    const fallbackTs = currentBars[currentBars.length - 1]?.timestamp
+    const fallbackTs = session.bars[session.bars.length - 1]?.timestamp
 
     setContextMenu({
       visible: true,
@@ -657,8 +664,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const exitReplay = () => {
     stopReplayTimer()
     setReplayActive(false)
-    if (widget && currentBars.length > 0) {
-      widget.applyNewData(currentBars, true)
+    session.setReplay(false)
+    if (widget && session.bars.length > 0) {
+      widget.applyNewData(session.chartData(), true)
+      // 리플레이 중에 버린 실시간 틱 구간을 다시 받는다
+      resync(session.generation, symbol(), period())
     }
   }
 
@@ -670,7 +680,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setReplayPlaying(true)
     replayTimer = setInterval(() => {
       const next = replayCursor() + 1
-      if (next > currentBars.length) {
+      if (next > session.bars.length) {
         stopReplayTimer()
       } else {
         renderReplaySlice(next)
@@ -690,6 +700,50 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       sendBrowserAndWebhookAlert(first, price, props.referral?.telegramWebhookUrl)
       showToast(`[${first.ticker}] 목표가 ${first.targetPrice} ${first.condition === 'above' ? '돌파' : '이탈'} (현재 ${price})`)
     }
+  }
+
+  // applyNewData는 화면 위치를 초기화하므로 과거를 보던 중이면 같은 봉으로 되돌린다
+  const applyBarsKeepingView = () => {
+    if (!widget) return
+    const shown = widget.getDataList()
+    const range = widget.getVisibleRange()
+    const anchor = range.to < shown.length ? shown[range.to - 1]?.timestamp : undefined
+    widget.applyNewData(session.chartData(), true)
+    if (anchor !== undefined) widget.scrollToTimestamp(anchor)
+  }
+
+  const resync = async (gen: number, s: SymbolInfo, p: Period, tick?: ExtendedKLineData) => {
+    if (!session.isReady(gen) || replayActive()) return
+    if (tick) pendingTick = tick
+    if (resyncGen === gen || Date.now() < resyncRetryAt) return
+    resyncGen = gen
+    try {
+      const last = session.bars[session.bars.length - 1]
+      const to = Date.now()
+      const from = last?.timestamp ?? adjustFromTo(p, to, 500)[0]
+      const fetched = await props.datafeed.getHistoryKLineData(s, p, from, to)
+      if (!session.isCurrent(gen)) return
+      if (fetched.length === 0) {
+        resyncRetryAt = Date.now() + 5000
+        return
+      }
+      const result = session.applyBackfill(gen, fetched, periodToMs(p), pendingTick)
+      pendingTick = undefined
+      if (result.mode === 'reload') applyBarsKeepingView()
+      else result.updates.forEach(bar => { widget?.updateData(bar) })
+    } catch {
+      resyncRetryAt = Date.now() + 5000
+    } finally {
+      if (resyncGen === gen) resyncGen = -1
+    }
+  }
+
+  const handleTick = (gen: number, s: SymbolInfo, p: Period, data: ExtendedKLineData) => {
+    const result = session.applyTick(gen, data, periodToMs(p))
+    if (result === 'discard' || result === 'blocked' || result === 'ignore-stale') return
+    handleAlertCheck(data.close)
+    if (result === 'require-backfill') resync(gen, s, p, data)
+    else widget?.updateData({ ...data })
   }
 
   props.ref({
@@ -803,13 +857,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       if (!e.altKey && normKey === 'z') {
         e.preventDefault()
         const snapshot = e.shiftKey ? undoStack.redo() : undoStack.undo()
-        if (snapshot) applyDrawingsSnapshot(snapshot, currentBars, false)
+        if (snapshot) applyDrawingsSnapshot(snapshot, session.bars, false)
         return
       }
       if (!e.altKey && normKey === 'y') {
         e.preventDefault()
         const snapshot = undoStack.redo()
-        if (snapshot) applyDrawingsSnapshot(snapshot, currentBars, false)
+        if (snapshot) applyDrawingsSnapshot(snapshot, session.bars, false)
         return
       }
       if (!e.altKey && normKey === 'd') {
@@ -1124,8 +1178,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
 
     widget?.subscribeAction(ActionType.OnVisibleRangeChange, (data: any) => {
-      if (!data || currentBars.length === 0) return
-      setScrolledBack(typeof data.to === 'number' && data.to < currentBars.length - 3)
+      if (!data || session.bars.length === 0) return
+      setScrolledBack(typeof data.to === 'number' && data.to < session.bars.length - 3)
     })
 
     const initialExtend = buildExtendData(symbol(), period())
@@ -1142,7 +1196,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setSubIndicators(subIndicatorMap)
 
     widget?.loadMore(timestamp => {
-      if (!timestamp || replayActive()) return
+      const gen = session.generation
+      // 새 종목 로딩 중이면 화면은 이전 종목이므로 건너뛴다 (다음 applyNewData가 상태를 초기화)
+      if (!timestamp || replayActive() || !session.isReady(gen) || loadingMoreGen === gen) return
+      loadingMoreGen = gen
       loading = true
       const get = async () => {
         try {
@@ -1150,12 +1207,17 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           const to = timestamp - 1
           const [from] = adjustFromTo(p, to, 500)
           const kLineDataList = await props.datafeed.getHistoryKLineData(symbol(), p, from, to)
-          if (kLineDataList.length > 0) {
-            currentBars = [...kLineDataList, ...currentBars]
+          if (!session.isCurrent(gen)) return
+          const older = session.prependBars(gen, kLineDataList)
+          if (replayActive()) {
+            setReplayCursor(c => c + older.length)
+            setReplayTotal(session.bars.length)
+          } else {
+            widget?.applyMoreData(older, older.length > 0)
           }
-          widget?.applyMoreData(kLineDataList, kLineDataList.length > 0)
         } finally {
-          loading = false
+          if (loadingMoreGen === gen) loadingMoreGen = -1
+          if (session.isCurrent(gen)) loading = false
         }
       }
       get()
@@ -1198,6 +1260,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   })
 
   onCleanup(() => {
+    session.begin()
     stopReplayTimer()
     xAxisDomRef?.removeEventListener('dblclick', resetChartView)
     props.datafeed.unsubscribe(symbol(), period())
@@ -1228,43 +1291,33 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setReplayActive(false)
     const s = symbol()
     const p = period()
+    const gen = session.begin()
+    pendingTick = undefined
+    resyncRetryAt = 0
     loading = true
     setLoadingVisible(true)
-    let cancelled = false
     const get = async () => {
       try {
         const [from, to] = adjustFromTo(p, new Date().getTime(), 500)
         const kLineDataList = await props.datafeed.getHistoryKLineData(s, p, from, to)
-        if (cancelled) return
-        currentBars = kLineDataList
+        if (!session.setBars(gen, kLineDataList)) return
         if (kLineDataList.length > 0) {
           setLastPrice(kLineDataList[kLineDataList.length - 1].close)
         }
         refreshIndicatorsContext(s, p)
-        widget?.applyNewData(kLineDataList, kLineDataList.length > 0)
-        restoreDrawingsForCurrentSymbol(kLineDataList)
-        props.datafeed.subscribe(s, p, data => {
-          if (currentBars.length > 0 && currentBars[currentBars.length - 1].timestamp === data.timestamp) {
-            currentBars[currentBars.length - 1] = data
-          } else {
-            currentBars.push(data)
-          }
-          handleAlertCheck(data.close)
-          if (!replayActive()) {
-            widget?.updateData(data)
-          }
+        widget?.applyNewData(session.chartData(), kLineDataList.length > 0)
+        restoreDrawingsForCurrentSymbol(session.bars)
+        props.datafeed.subscribe(s, p, data => { handleTick(gen, s, p, data) }, {
+          onResync: () => { resync(gen, s, p) }
         })
       } finally {
-        if (!cancelled) {
+        if (session.isCurrent(gen)) {
           loading = false
           setLoadingVisible(false)
         }
       }
     }
     get()
-    onCleanup(() => {
-      cancelled = true
-    })
     return { symbol: s, period: p }
   })
 
@@ -1649,7 +1702,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           yAxisType={yAxisType()}
           gridVisible={gridVisible()}
           drawingCount={drawingCount()}
-          canStartReplay={currentBars.length >= 30 && !replayActive()}
+          canStartReplay={session.bars.length >= 30 && !replayActive()}
           onClose={() => setContextMenu(prev => ({ ...prev, visible: false }))}
           onResetView={resetChartView}
           onAddPriceAlert={(price, condition) => addAlertQuick(condition, price, '우클릭 빠른 알림')}
@@ -1660,11 +1713,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               visible: true,
               lock: false,
               mode: 'normal' as OverlayMode,
-              points: [{ timestamp: timestamp ?? currentBars[currentBars.length - 1]?.timestamp, value: price }]
+              points: [{ timestamp: timestamp ?? session.bars[session.bars.length - 1]?.timestamp, value: price }]
             })
           }}
           onDrawVerticalLine={(timestamp, price) => {
-            const ts = timestamp ?? currentBars[currentBars.length - 1]?.timestamp
+            const ts = timestamp ?? session.bars[session.bars.length - 1]?.timestamp
             if (!ts) return
             createTrackedOverlay({
               name: 'verticalStraightLine',
@@ -1676,7 +1729,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             })
           }}
           onAddTextNote={(price, timestamp) => {
-            const ts = timestamp ?? currentBars[currentBars.length - 1]?.timestamp
+            const ts = timestamp ?? session.bars[session.bars.length - 1]?.timestamp
             if (!ts) return
             const text = '메모'
             const createdId = createTrackedOverlay({
@@ -1693,7 +1746,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             }
           }}
           onPlacePosition={(isLong, price, timestamp) => {
-            const ts = timestamp ?? currentBars[currentBars.length - 1]?.timestamp
+            const ts = timestamp ?? session.bars[session.bars.length - 1]?.timestamp
             if (!ts) return
             const pts = buildInstantPositionPoints(isLong, price, ts, periodToMinutes(period()))
             createTrackedOverlay({

@@ -40,10 +40,15 @@ export interface Period {
 
 export type DatafeedSubscribeCallback = (data: ExtendedKLineData) => void
 
+export interface SubscribeOptions {
+  /** 실시간 연결이 끊겼다 복구되면 호출. 그 사이 놓친 봉을 다시 조회해야 한다 */
+  onResync?: () => void
+}
+
 export interface Datafeed {
   searchSymbols (search?: string): Promise<SymbolInfo[]>
   getHistoryKLineData (symbol: SymbolInfo, period: Period, from: number, to: number): Promise<ExtendedKLineData[]>
-  subscribe (symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback): void
+  subscribe (symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback, opts?: SubscribeOptions): void
   unsubscribe (symbol: SymbolInfo, period: Period): void
 }
 

@@ -112,8 +112,16 @@ html, body {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 6px #10b981;
+      background: #8a8f98;
+
+      &.live, &.polling {
+        background: #10b981;
+        box-shadow: 0 0 6px #10b981;
+      }
+
+      &.delayed {
+        background: #f59e0b;
+      }
     }
 
     .t-item {

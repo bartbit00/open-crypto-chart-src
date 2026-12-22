@@ -28,6 +28,8 @@ import MultiExchangeDatafeed, {
   fetchLiveMarketSummary,
   fetchUsdKrwRate
 } from './datafeed/MultiExchangeDatafeed'
+import type { FxSnapshot, LiveMarketSummary } from './datafeed/MultiExchangeDatafeed'
+import { toMarketKey, parseMarketKey } from './datafeed/marketKey'
 import KLineChartPro from './KLineChartPro'
 import { calculatePayback, DEFAULT_REFERRAL_EXCHANGES } from './plugins/referralCalc'
 import { calculateEventRealRoi, DEFAULT_EVENT_PRESETS } from './plugins/eventRoiCalc'
@@ -51,7 +53,8 @@ import {
   ReferralExchange,
   BonusEventPreset,
   PriceAlertItem,
-  ReferralPluginOptions
+  ReferralPluginOptions,
+  SubscribeOptions
 } from './types'
 
 import './index.less'
@@ -74,6 +77,8 @@ export {
   calculateEventRealRoi,
   fetchLiveMarketSummary,
   fetchUsdKrwRate,
+  toMarketKey,
+  parseMarketKey,
   loadWorkspaceState,
   saveWorkspaceState,
   exportDrawingsJson,
@@ -92,5 +97,8 @@ export type {
   ReferralExchange,
   BonusEventPreset,
   PriceAlertItem,
-  ReferralPluginOptions
+  ReferralPluginOptions,
+  SubscribeOptions,
+  FxSnapshot,
+  LiveMarketSummary
 }
