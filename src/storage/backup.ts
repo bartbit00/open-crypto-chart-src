@@ -14,11 +14,20 @@ import { sanitizeJson } from '../plugins/shareValidation'
 import { PriceAlertItem } from '../types'
 import { SavedDrawing } from './drawingStorage'
 import { mergeDrawingLists } from './drawingSync'
+import {
+  INDICATOR_TEMPLATES_KEY,
+  IndicatorTemplatePreset,
+  loadIndicatorTemplates,
+  MAX_INDICATOR_TEMPLATES,
+  normalizeIndicatorTemplates
+} from './indicatorTemplates'
 
 export const BACKUP_MAX_BYTES = 10 * 1024 * 1024
 export const PRE_RESTORE_KEY = 'oc:backup:pre-restore'
+/** GitHub 토큰이 든 키. githubGistSync와의 순환 import를 피해 여기 둔다 */
+export const GITHUB_SYNC_KEY = 'oc:github-sync:v1'
 /** 비밀값이 든 키. 백업에 담지도, 복원으로 덮어쓰지도 않는다 */
-export const NEVER_BACKUP_KEYS: readonly string[] = [TELEGRAM_KEY]
+export const NEVER_BACKUP_KEYS: readonly string[] = [TELEGRAM_KEY, GITHUB_SYNC_KEY]
 
 export interface BackupFile {
   app: 'open-crypto-chart'
@@ -33,6 +42,8 @@ export interface BackupFile {
   alertsV2?: AlertV2[]
   /** 키는 `거래소:티커` */
   drawings: Record<string, SavedDrawing[]>
+  /** 이전 백업에는 없다 */
+  indicatorTemplates?: IndicatorTemplatePreset[]
 }
 
 const drawingPrefix = (prefix: string): string => `${prefix}:drawings:`
@@ -67,7 +78,8 @@ export function createBackup (prefix: string, storage: Storage = localStorage): 
     watchlists: isValidWatchlistState(watchlists) ? watchlists : null,
     alerts: Array.isArray(alerts) ? alerts : [],
     alertsV2: readAlertData(storage, prefix).alerts,
-    drawings
+    drawings,
+    indicatorTemplates: loadIndicatorTemplates(storage)
   }
 }
 
@@ -80,6 +92,13 @@ function isDrawing (d: any): d is SavedDrawing {
   return typeof d?.id === 'string' && typeof d.name === 'string' && Array.isArray(d.points) && d.points.length > 0 &&
     d.points.every((p: any) => Number.isFinite(p?.rawTimestamp) && Number.isFinite(p?.value))
 }
+
+const isIndicatorList = (list: any): boolean => Array.isArray(list) && list.every((i: any) =>
+  typeof i?.name === 'string' && i.name !== '' &&
+  (i.calcParams === undefined || (Array.isArray(i.calcParams) && i.calcParams.every((n: unknown) => Number.isFinite(n)))))
+
+const isTemplate = (t: any): boolean => typeof t?.id === 'string' && typeof t.name === 'string' && t.name !== '' &&
+  isIndicatorList(t.state?.main) && isIndicatorList(t.state?.sub)
 
 /** 하나라도 어긋나면 아무것도 복원하지 않도록 전체를 먼저 검사한다 */
 export function parseBackup (text: string): BackupFile {
@@ -109,11 +128,15 @@ export function parseBackup (text: string): BackupFile {
       throw new Error('작도 형식이 올바르지 않습니다')
     }
   }
+  if (data.indicatorTemplates !== undefined &&
+    (!Array.isArray(data.indicatorTemplates) || !data.indicatorTemplates.every(isTemplate))) {
+    throw new Error('지표 템플릿 형식이 올바르지 않습니다')
+  }
   return { ...data, workspace, layouts: normalizePresets(data.layouts) }
 }
 
 /**
- * 설정·배치·관심종목은 백업 값으로 바꾸고, 작도·알람은 현재 것을 남긴 채 합친다(같은 id는 백업 우선).
+ * 설정·배치·관심종목은 백업 값으로 바꾸고, 작도·알람·지표 템플릿은 현재 것을 남긴 채 합친다(같은 id는 백업 우선).
  * 도중에 저장이 실패하면 바꾼 키를 모두 되돌린다.
  */
 export function restoreBackup (backup: BackupFile, prefix: string, storage: Storage = localStorage): void {
@@ -140,6 +163,13 @@ export function restoreBackup (backup: BackupFile, prefix: string, storage: Stor
     const current = readJson(storage, key)
     // base가 비어 있으면 병합은 "현재 항목 유지 + 백업 항목 우선"이 된다
     writes.set(key, JSON.stringify(mergeDrawingLists([], Array.isArray(current) ? current : [], list)))
+  }
+
+  if (backup.indicatorTemplates) {
+    const incomingTemplates = normalizeIndicatorTemplates(backup.indicatorTemplates)
+    const kept = loadIndicatorTemplates(storage)
+      .filter(t => !incomingTemplates.some(i => i.id === t.id || i.name === t.name))
+    writes.set(INDICATOR_TEMPLATES_KEY, JSON.stringify([...incomingTemplates, ...kept].slice(0, MAX_INDICATOR_TEMPLATES)))
   }
 
   NEVER_BACKUP_KEYS.forEach(key => writes.delete(key))

@@ -326,6 +326,47 @@ html, body {
   .oc-menu-notice {
     color: #f59e0b;
   }
+
+  .oc-sync {
+    margin-top: 8px;
+
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+      opacity: 0.7;
+      padding: 3px 0;
+    }
+
+    .oc-sync-body {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 6px;
+    }
+
+    .oc-menu-row { gap: 5px; }
+    button:disabled { opacity: 0.5; cursor: default; }
+  }
+
+  .oc-sync-note {
+    opacity: 0.65;
+    line-height: 1.45;
+    word-break: keep-all;
+  }
+
+  .oc-sync-ok { color: #10b981; word-break: keep-all; }
+  .oc-sync-error { color: #ef4444; word-break: keep-all; overflow-wrap: anywhere; }
+
+  .oc-sync-conflict {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid rgba(245, 158, 11, 0.6);
+    border-radius: 4px;
+    color: #f59e0b;
+    word-break: keep-all;
+  }
 }
 
 .oc-terminal-root[data-theme="light"] .oc-menu {
@@ -1123,6 +1164,9 @@ html, body {
 
     button, input:not([type="checkbox"]) { min-height: 40px; min-width: 40px; font-size: 13px; }
     .oc-menu-row label { min-height: 40px; }
+    // 16px 미만 입력창은 iOS Safari가 포커스할 때 화면을 확대한다
+    .oc-sync input { font-size: 16px; }
+    .oc-sync summary { min-height: 40px; display: flex; align-items: center; }
   }
 
   .oc-watchlist {

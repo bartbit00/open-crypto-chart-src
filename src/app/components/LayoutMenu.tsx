@@ -1,6 +1,8 @@
 import { Component, For, Show, createSignal, onCleanup, onMount } from 'solid-js'
 import { COLOR_PRESETS } from '../../plugins/colorPresets'
+import type { BackupFile } from '../../storage/backup'
 import { ColorPreset, LayoutMode, LAYOUT_MODES, MAX_LAYOUT_PRESETS, SyncOptions } from '../stores/workspaceStore'
+import CloudSyncSection from './CloudSyncSection'
 
 const LAYOUT_LABELS: Record<LayoutMode, string> = { 1: '1', '2h': '2◫', '2v': '2⊟', 3: '3', 4: '4⊞', 6: '6', 8: '8' }
 
@@ -31,6 +33,9 @@ export interface LayoutMenuProps {
   onDelete: (id: string) => void
   onExport: () => void
   onImport: (file: File) => void
+  createBackup: () => BackupFile
+  /** 사용자가 취소하면 false, 저장에 실패하면 던진다 */
+  onRestore: (backup: BackupFile, beforeReload: () => void) => boolean
 }
 
 const LayoutMenu: Component<LayoutMenuProps> = props => {
@@ -200,6 +205,8 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
               }}
             />
           </div>
+
+          <CloudSyncSection createBackup={props.createBackup} onRestore={props.onRestore} />
         </div>
       </Show>
     </div>

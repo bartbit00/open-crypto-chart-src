@@ -20,7 +20,7 @@ import { extractShareTokenFromHash } from '../plugins/shareChartHelpers'
 import { DEFAULT_QUERY } from '../screener/filter'
 import type { ScreenerRow } from '../screener/types'
 import { isScreenerHash, parseScreenerQuery, serializeScreenerQuery } from '../screener/urlCodec'
-import { createBackup, parseBackup, restoreBackup } from '../storage/backup'
+import { BackupFile, createBackup, parseBackup, restoreBackup } from '../storage/backup'
 import AlertPanel from './components/AlertPanel'
 import { getAppConfig } from './config'
 import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
@@ -247,9 +247,13 @@ const TerminalApp: Component = () => {
     return next !== null && updatePresets(next)
   }
 
-  const exportBackup = () => {
+  const currentBackup = (): BackupFile => {
     workspaceSaver.flush()
-    const blob = new Blob([JSON.stringify(createBackup(STORAGE_KEY), null, 2)], { type: 'application/json' })
+    return createBackup(STORAGE_KEY)
+  }
+
+  const exportBackup = () => {
+    const blob = new Blob([JSON.stringify(currentBackup(), null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -258,17 +262,22 @@ const TerminalApp: Component = () => {
     URL.revokeObjectURL(url)
   }
 
+  const applyBackup = (backup: BackupFile, beforeReload?: () => void): boolean => {
+    const symbols = Object.keys(backup.drawings).length
+    const message = `백업(${backup.exportedAt.slice(0, 10)})을 복원할까요?\n` +
+      `설정·배치·관심종목은 백업 값으로 바뀝니다.\n작도(${symbols}개 종목)·알람·지표 템플릿은 지금 것을 남긴 채 합칩니다.`
+    if (!window.confirm(message)) return false
+    // 복원한 값을 화면의 이전 상태가 덮지 않게 대기 중인 저장을 버리고 새로 읽는다
+    workspaceSaver.cancel()
+    restoreBackup(backup, STORAGE_KEY)
+    beforeReload?.()
+    window.location.reload()
+    return true
+  }
+
   const importBackup = async (file: File) => {
     try {
-      const backup = parseBackup(await file.text())
-      const symbols = Object.keys(backup.drawings).length
-      const message = `백업(${backup.exportedAt.slice(0, 10)})을 복원할까요?\n` +
-        `설정·배치·관심종목은 백업 값으로 바뀝니다.\n작도(${symbols}개 종목)와 알람은 지금 것을 남긴 채 합칩니다.`
-      if (!window.confirm(message)) return
-      // 복원한 값을 화면의 이전 상태가 덮지 않게 대기 중인 저장을 버리고 새로 읽는다
-      workspaceSaver.cancel()
-      restoreBackup(backup, STORAGE_KEY)
-      window.location.reload()
+      applyBackup(parseBackup(await file.text()))
     } catch (e) {
       window.alert(e instanceof Error ? e.message : '백업을 불러오지 못했습니다')
     }
@@ -553,6 +562,8 @@ const TerminalApp: Component = () => {
       onDelete={id => updatePresets(deleteLayoutPreset(presets(), id))}
       onExport={exportBackup}
       onImport={importBackup}
+      createBackup={currentBackup}
+      onRestore={applyBackup}
     />
   )
   const toggleTheme = () => setWs(w => ({ ...w, theme: w.theme === 'dark' ? 'light' : 'dark' }))

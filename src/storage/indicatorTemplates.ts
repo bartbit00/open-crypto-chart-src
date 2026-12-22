@@ -28,14 +28,18 @@ function states (value: unknown): IndicatorState[] {
   return out
 }
 
+/** 형식이 어긋난 항목은 버리고 개수 제한을 적용한다 */
+export function normalizeIndicatorTemplates (raw: unknown): IndicatorTemplatePreset[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(t => typeof t?.id === 'string' && typeof t.name === 'string' && t.name)
+    .slice(0, MAX_INDICATOR_TEMPLATES)
+    .map(t => ({ id: t.id, name: t.name, state: { main: states(t.state?.main), sub: states(t.state?.sub) } }))
+}
+
 export function loadIndicatorTemplates (storage: KeyValueStorage | undefined = browserStorage()): IndicatorTemplatePreset[] {
   try {
-    const raw = JSON.parse(storage?.getItem(INDICATOR_TEMPLATES_KEY) ?? '[]')
-    if (!Array.isArray(raw)) return []
-    return raw
-      .filter(t => typeof t?.id === 'string' && typeof t.name === 'string' && t.name)
-      .slice(0, MAX_INDICATOR_TEMPLATES)
-      .map(t => ({ id: t.id, name: t.name, state: { main: states(t.state?.main), sub: states(t.state?.sub) } }))
+    return normalizeIndicatorTemplates(JSON.parse(storage?.getItem(INDICATOR_TEMPLATES_KEY) ?? '[]'))
   } catch {
     return []
   }

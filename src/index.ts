@@ -52,6 +52,20 @@ import {
   exportDrawingsJson,
   parseImportedDrawingsJson
 } from './storage/drawingStorage'
+import {
+  GITHUB_SYNC_KEY,
+  GIST_BACKUP_FILENAME,
+  GIST_ALERT_STATE_FILENAME,
+  GistConflictError,
+  loadGithubSyncConfig,
+  saveGithubSyncConfig,
+  clearGithubSyncConfig,
+  verifyGithubSync,
+  pushBackupToGist,
+  pullBackupFromGist
+} from './storage/githubGistSync'
+import type { GithubSyncConfig } from './storage/githubGistSync'
+import type { BackupFile } from './storage/backup'
 
 import { load } from './i18n'
 
@@ -109,6 +123,16 @@ export {
   saveWorkspaceState,
   exportDrawingsJson,
   parseImportedDrawingsJson,
+  GITHUB_SYNC_KEY,
+  GIST_BACKUP_FILENAME,
+  GIST_ALERT_STATE_FILENAME,
+  GistConflictError,
+  loadGithubSyncConfig,
+  saveGithubSyncConfig,
+  clearGithubSyncConfig,
+  verifyGithubSync,
+  pushBackupToGist,
+  pullBackupFromGist,
   load as loadLocales
 }
 
@@ -144,5 +168,7 @@ export type {
   ExchangeScreener,
   ScreenerContext,
   MarketType,
-  MarketCapability
+  MarketCapability,
+  GithubSyncConfig,
+  BackupFile
 }
