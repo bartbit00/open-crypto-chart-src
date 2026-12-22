@@ -1,0 +1,29 @@
+name: '24/7 Price & Trendline Alerts'
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: open-crypto-alert-runner
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/alert-runner.mjs
+        env:
+          ALERT_GIST_ID: ${{ secrets.ALERT_GIST_ID }}
+          ALERT_GIST_TOKEN: ${{ secrets.ALERT_GIST_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

@@ -115,7 +115,11 @@ const AlertPanel: Component<AlertPanelProps> = props => {
             소리 {props.soundOn ? 'ON' : 'OFF'}
           </button>
         </div>
-        <div class="al-limit">브라우저 창이 열려 있을 때만 울립니다 · 탭 절전 해제 권장</div>
+        <div class="al-limit">
+          브라우저 창이 열려 있을 때만 울립니다 · 탭 절전 해제 권장
+          <br />
+          브라우저를 닫아도 받으려면 배치 메뉴의 GitHub 동기화 + GitHub Actions(무료 5분 주기)를 연결하세요
+        </div>
         <TelegramSettings />
       </div>
 
