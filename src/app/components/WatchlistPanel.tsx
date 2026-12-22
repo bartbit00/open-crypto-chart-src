@@ -99,7 +99,7 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
               when={nameEdit()}
               fallback={
                 <>
-                  <select aria-label="관심 묶음" onChange={e => props.onChange(setActiveGroup(props.state, e.currentTarget.value))}>
+                  <select name="watchlistGroup" aria-label="관심 묶음" onChange={e => props.onChange(setActiveGroup(props.state, e.currentTarget.value))}>
                     <For each={props.state.groups}>
                       {g => <option value={g.id} selected={g.id === group().id}>{g.name} ({g.items.length})</option>}
                     </For>
@@ -111,6 +111,8 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
               }
             >
               <input
+                name="watchlistGroupName"
+                aria-label="묶음 이름"
                 ref={el => setTimeout(() => el.focus())}
                 placeholder="묶음 이름"
                 value={nameEdit()!.value}
@@ -127,6 +129,8 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
           </div>
           <div class="wl-tools">
             <input
+              name="watchlistSymbolSearch"
+              aria-label="종목 추가 검색"
               placeholder="종목 추가 (예: 테슬라, bybit:eth)"
               value={query()}
               onInput={e => setQuery(e.currentTarget.value)}
@@ -152,7 +156,7 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
         </Show>
 
         <div class="wl-tools">
-          <select aria-label="정렬" value={sort()} onChange={e => setSort(e.currentTarget.value as SortMode)}>
+          <select name="watchlistSort" aria-label="정렬" value={sort()} onChange={e => setSort(e.currentTarget.value as SortMode)}>
             <option value="manual">내 순서</option>
             <option value="price">가격순</option>
             <option value="pct">24h 등락률순</option>
@@ -197,10 +201,18 @@ const WatchlistPanel: Component<WatchlistPanelProps> = props => {
                   </div>
                   <div class="wl-right">
                     <Show when={tick()} fallback={<span class="wl-ex">—</span>}>
-                      <div class="wl-px">{tick()!.price.toLocaleString(undefined, { maximumFractionDigits: sym.pricePrecision ?? 4 })}</div>
-                      <div class={`wl-pct ${tick()!.pct24h >= 0 ? 'pos' : 'neg'}`}>
-                        {tick()!.pct24h >= 0 ? '+' : ''}{tick()!.pct24h.toFixed(2)}%
+                      <div class="wl-px">
+                        {tick()!.price.toLocaleString(undefined, { maximumFractionDigits: sym.pricePrecision ?? 4 })}
+                        {exchangeOf(sym) === 'SYNTHETIC' && sym.priceCurrency === '%' ? '%' : ''}
                       </div>
+                      <Show
+                        when={exchangeOf(sym) !== 'SYNTHETIC'}
+                        fallback={<div class="wl-ex">{sym.priceCurrency === 'bps' ? 'bps' : sym.priceCurrency === '%' ? '김프' : '비율'}</div>}
+                      >
+                        <div class={`wl-pct ${tick()!.pct24h >= 0 ? 'pos' : 'neg'}`}>
+                          {tick()!.pct24h >= 0 ? '+' : ''}{tick()!.pct24h.toFixed(2)}%
+                        </div>
+                      </Show>
                     </Show>
                   </div>
                   <Show when={tab() === 'fav' && sort() === 'manual'}>

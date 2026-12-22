@@ -1,6 +1,6 @@
 import { Component, For, Show, createMemo, createSignal } from 'solid-js'
 import { ReferralExchange, ReferralPluginOptions } from '../types'
-import { DEFAULT_REFERRAL_EXCHANGES, calculatePayback } from './referralCalc'
+import { DEFAULT_REFERRAL_EXCHANGES, calculatePayback, isPlaceholderReferralCode } from './referralCalc'
 import { DEFAULT_EVENT_PRESETS, calculateEventRealRoi } from './eventRoiCalc'
 
 export { DEFAULT_REFERRAL_EXCHANGES, calculatePayback }
@@ -96,15 +96,15 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
           <div class="field-grid">
             <label>
               <span>증거금 (USDT)</span>
-              <input type="number" min="0" step="100" value={margin()} onInput={e => setMargin(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="referralMargin" type="number" min="0" step="100" value={margin()} onInput={e => setMargin(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>레버리지 (배)</span>
-              <input type="number" min="1" max="125" step="1" value={leverage()} onInput={e => setLeverage(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="referralLeverage" type="number" min="1" max="125" step="1" value={leverage()} onInput={e => setLeverage(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>월 왕복 매매 (회)</span>
-              <input type="number" min="0" step="1" value={tradesPerMonth()} onInput={e => setTradesPerMonth(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="referralTradesPerMonth" type="number" min="0" step="1" value={tradesPerMonth()} onInput={e => setTradesPerMonth(parseFloat(e.currentTarget.value) || 0)} />
             </label>
           </div>
         </div>
@@ -145,7 +145,7 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
                       테이커 {ex.takerFeePct}% · 월 환급 <b>+{rowCalc().paybackAmount.toFixed(1)} USDT</b>
                     </div>
                     <div class="ex-actions" onClick={e => e.stopPropagation()}>
-                      <Show when={ex.referralCode}>
+                      <Show when={ex.referralCode && !isPlaceholderReferralCode(ex.referralCode)}>
                         <button type="button" class="mini-btn" onClick={() => handleCopy(ex)}>
                           {copiedId() === ex.id ? '복사됨!' : `코드: ${ex.referralCode}`}
                         </button>
@@ -173,6 +173,9 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
                         >
                           UID 조회
                         </button>
+                      </Show>
+                      <Show when={isPlaceholderReferralCode(ex.referralCode) && !ex.signupUrl && !props.options?.onJoinClick && !ex.uidGuideUrl && !props.options?.onUidGuideClick}>
+                        <span class="ex-pending">제휴 코드 준비 중 · 수수료 계산 가능</span>
                       </Show>
                     </div>
                   </div>
@@ -209,27 +212,27 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
           <div class="field-grid two-col">
             <label>
               <span>예치금 (USDT)</span>
-              <input type="number" value={evDeposit()} onInput={e => setEvDeposit(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiDeposit" type="number" value={evDeposit()} onInput={e => setEvDeposit(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>보너스/증정금</span>
-              <input type="number" value={evBonus()} onInput={e => setEvBonus(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiBonus" type="number" value={evBonus()} onInput={e => setEvBonus(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>요구 거래량 (USDT)</span>
-              <input type="number" step="50000" value={evVolume()} onInput={e => setEvVolume(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiVolume" type="number" step="50000" value={evVolume()} onInput={e => setEvVolume(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>손실공제율 (%)</span>
-              <input type="number" min="0" max="100" value={evCover()} onInput={e => setEvCover(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiLossCover" type="number" min="0" max="100" value={evCover()} onInput={e => setEvCover(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>테이커 수수료 (%)</span>
-              <input type="number" step="0.005" value={evTaker()} onInput={e => setEvTaker(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiTakerFee" type="number" step="0.005" value={evTaker()} onInput={e => setEvTaker(parseFloat(e.currentTarget.value) || 0)} />
             </label>
             <label>
               <span>페이백 환급률 (%)</span>
-              <input type="number" min="0" max="100" value={evPayback()} onInput={e => setEvPayback(parseFloat(e.currentTarget.value) || 0)} />
+              <input name="roiPayback" type="number" min="0" max="100" value={evPayback()} onInput={e => setEvPayback(parseFloat(e.currentTarget.value) || 0)} />
             </label>
           </div>
         </div>
@@ -267,6 +270,8 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
             <button type="button" class="mini-btn danger" onClick={props.onClearDrawings}>전체 삭제</button>
             <input
               ref={fileInputRef}
+              name="drawingsImportFile"
+              aria-label="작도 JSON 불러오기"
               type="file"
               accept="application/json,.json"
               style={{ display: 'none' }}

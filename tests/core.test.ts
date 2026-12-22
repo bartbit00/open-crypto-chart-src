@@ -24,7 +24,7 @@ import {
   buildKimpCandles,
   sortAndDedupeBars
 } from '../src/datafeed/MultiExchangeDatafeed'
-import { calculatePayback } from '../src/plugins/referralCalc'
+import { calculatePayback, isPlaceholderReferralCode } from '../src/plugins/referralCalc'
 import {
   buildInstantPositionPoints,
   clampMenuPosition,
@@ -425,5 +425,14 @@ describe('v1.0 Catch-up Upgrades: Derivatives, Multi-Exchange, Undo, Event Real-
     expect(decoded!.drawings[1].points[2].value).toBe(103000)
 
     expect(await decodeSharedChartState('invalid-token')).toBeNull()
+  })
+
+  it('isPlaceholderReferralCode detects YOUR_CODE and empty strings while allowing real codes', () => {
+    expect(isPlaceholderReferralCode(undefined)).toBe(true)
+    expect(isPlaceholderReferralCode('')).toBe(true)
+    expect(isPlaceholderReferralCode('  ')).toBe(true)
+    expect(isPlaceholderReferralCode('YOUR_CODE')).toBe(true)
+    expect(isPlaceholderReferralCode('your_code')).toBe(true)
+    expect(isPlaceholderReferralCode('BART2026')).toBe(false)
   })
 })

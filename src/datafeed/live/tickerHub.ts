@@ -26,6 +26,8 @@ export interface TickerHubOptions {
   intervalMs?: number
   /** 주면 합성 종목(김프·갭·비율)도 주기 조회한다 */
   syntheticPrice?: (ticker: string) => Promise<number | undefined>
+  /** 여러 합성 종목을 한 번에 조회한다 (지정 시 syntheticPrice보다 우선) */
+  syntheticPrices?: (tickers: string[]) => Promise<Array<[string, HubTick]>>
 }
 
 export function createTickerHub (options: TickerHubOptions = {}) {
@@ -38,8 +40,10 @@ export function createTickerHub (options: TickerHubOptions = {}) {
   const isHidden = options.isHidden ?? (() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
   const intervalMs = options.intervalMs ?? 15_000
   const cache: HubRows = {}
+  let syntheticBatch = options.syntheticPrices
 
   const synthetic = async (tickers: string[]): Promise<Array<[string, HubTick]>> => {
+    if (syntheticBatch) return syntheticBatch(tickers)
     const rows = await Promise.all(tickers.map(async (ticker): Promise<Array<[string, HubTick]>> => {
       const price = await options.syntheticPrice!(ticker).catch(() => undefined)
       return price === undefined ? [] : [[ticker, { price, pct24h: 0, updatedAt: Date.now() }]]
@@ -49,7 +53,7 @@ export function createTickerHub (options: TickerHubOptions = {}) {
 
   /** 스트림으로 받는 거래소(Binance 선물·업비트)는 null */
   const pollOf = (exchange: MarketExchange): ((tickers: string[]) => Promise<Array<[string, HubTick]>>) | null => {
-    if (exchange === 'SYNTHETIC') return options.syntheticPrice ? synthetic : null
+    if (exchange === 'SYNTHETIC') return (syntheticBatch || options.syntheticPrice) ? synthetic : null
     const adapter = getExchangeAdapter(exchange)
     return adapter?.fetchTickers ? tickers => adapter.fetchTickers!(tickers, fetchJson) : null
   }
@@ -59,6 +63,10 @@ export function createTickerHub (options: TickerHubOptions = {}) {
 
   return {
     get: (key: MarketKey): HubTick | undefined => cache[key],
+
+    setSyntheticPrices (resolver: ((tickers: string[]) => Promise<Array<[string, HubTick]>>) | undefined): void {
+      syntheticBatch = resolver
+    },
 
     watch (keys: MarketKey[], listener: (rows: HubRows) => void): () => void {
       const wanted = new Set(keys)
@@ -76,7 +84,18 @@ export function createTickerHub (options: TickerHubOptions = {}) {
       for (const key of wanted) if (cache[key]) cached.push([key, cache[key]!])
       emit(cached)
 
-      if (tickersOf(keys, 'BINANCE_PERP').length > 0) {
+      const binancePerpTickers = tickersOf(keys, 'BINANCE_PERP')
+      if (binancePerpTickers.length > 0) {
+        const seeded: Array<[MarketKey, HubTick]> = []
+        for (const symbol of binancePerpTickers) {
+          const last = binance.getTicker(symbol, 60_000)
+          if (last) {
+            seeded.push([`BINANCE_PERP:${symbol}`, {
+              price: last.price, pct24h: last.changePct, quoteVolume24h: last.quoteVolume, updatedAt: last.receivedAt
+            }])
+          }
+        }
+        emit(seeded)
         cleanups.push(binance.subscribe(rows => {
           emit(rows
             .filter(r => wanted.has(`BINANCE_PERP:${r.symbol}`))

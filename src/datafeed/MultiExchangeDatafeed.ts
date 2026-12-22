@@ -4,6 +4,7 @@ import { exchangeOf, MarketExchange, MarketKey, normalizeTicker, toMarketKey } f
 import { upbitQueue } from './net/rateLimitedQueue'
 import { upbitLive } from './live/upbitLive'
 import { binanceMiniTicker } from './live/binanceMiniTicker'
+import { HubTick, tickerHub } from './live/tickerHub'
 import { DEFAULT_CRYPTO_SYMBOLS } from './defaultSymbols'
 import { getExchangeAdapter } from './exchanges'
 import { BINANCE_PERP_REST, BinanceMarketId, fetchBinanceKlines } from './exchanges/binance'
@@ -247,9 +248,12 @@ interface UpbitQuote {
   accTradePrice24h: number
 }
 
+let upbitRestInflight: Promise<void> | null = null
+
 /** 업비트 시세: WebSocket 캐시를 우선하고, 받지 못한 종목만 REST 큐로 조회 */
 async function fetchUpbitQuotes (codes: string[]): Promise<Map<string, UpbitQuote>> {
   await upbitLive.waitForTickers(codes, 3000)
+  if (upbitRestInflight) await upbitRestInflight
   const out = new Map<string, UpbitQuote>()
   const missing: string[] = []
   for (const code of codes) {
@@ -258,22 +262,43 @@ async function fetchUpbitQuotes (codes: string[]): Promise<Map<string, UpbitQuot
     else missing.push(code)
   }
   if (missing.length === 0) return out
-  const url = `${UPBIT_REST}/ticker?markets=${missing.map(encodeURIComponent).join(',')}`
-  try {
-    const rows = await upbitQueue.schedule(url, () => fetchUpbitJson(url))
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        const price = finite(r.trade_price)
-        if (price === undefined) continue
-        out.set(r.market, {
-          price,
-          changePct: (finite(r.signed_change_rate) ?? 0) * 100,
-          accTradePrice24h: finite(r.acc_trade_price_24h) ?? 0
-        })
+  // 헤더 김프용 기본 2종(KRW-BTC, KRW-USDT)을 함께 묶어 1회 REST로 중복 호출을 막는다
+  const batch = Array.from(new Set([...missing, 'KRW-BTC', 'KRW-USDT'])).sort()
+  const url = `${UPBIT_REST}/ticker?markets=${batch.map(encodeURIComponent).join(',')}`
+  const task = (async () => {
+    try {
+      const rows = await upbitQueue.schedule(url, () => fetchUpbitJson(url), 2)
+      if (Array.isArray(rows)) {
+        const now = Date.now()
+        const seeded = []
+        for (const r of rows) {
+          const price = finite(r.trade_price)
+          if (price === undefined) continue
+          const changePct = (finite(r.signed_change_rate) ?? 0) * 100
+          const accTradePrice24h = finite(r.acc_trade_price_24h) ?? 0
+          out.set(r.market, { price, changePct, accTradePrice24h })
+          seeded.push({
+            code: String(r.market),
+            price,
+            changePct,
+            accTradePrice24h,
+            tradeVolume: finite(r.trade_volume) ?? 0,
+            tradeTs: finite(r.trade_timestamp) ?? now,
+            receivedAt: now,
+            isSnapshot: true
+          })
+        }
+        if (seeded.length > 0) upbitLive.seedTickers(seeded)
       }
+    } catch {
+      // 시세 미수신은 요약에서 비워 둔다
     }
-  } catch {
-    // 시세 미수신은 요약에서 비워 둔다
+  })()
+  upbitRestInflight = task
+  try {
+    await task
+  } finally {
+    if (upbitRestInflight === task) upbitRestInflight = null
   }
   return out
 }
@@ -337,6 +362,46 @@ export async function fetchLiveMarketSummary (symbol: SymbolInfo, options: { ski
   }
   return summary
 }
+
+/** 워치리스트·알람용 합성 종목 일괄 조회 (업비트 REST를 한 번으로 묶어 429를 줄인다) */
+export async function fetchSyntheticTicks (tickers: string[]): Promise<Array<[string, HubTick]>> {
+  const cleaned = tickers.map(t => t.toUpperCase())
+  const kimpCoins = cleaned.filter(t => t.startsWith('KIMP:')).map(t => t.split(':')[1]).filter(Boolean)
+  const needsGap = cleaned.includes('GAP:BTC_BYBIT_BINANCE')
+  const needsRatio = cleaned.includes('RATIO:ETHBTC')
+  const binanceCoins = new Set<string>(kimpCoins)
+  if (needsGap || needsRatio) binanceCoins.add('BTC')
+  if (needsRatio) binanceCoins.add('ETH')
+
+  const [fx, upbit, bybitBtc, binancePairs] = await Promise.all([
+    kimpCoins.length > 0 ? fetchUsdKrwRate() : Promise.resolve({ rate: null as number | null }),
+    kimpCoins.length > 0 ? fetchUpbitQuotes(Array.from(new Set(kimpCoins.map(c => `KRW-${c}`)))) : Promise.resolve(new Map<string, UpbitQuote>()),
+    needsGap ? fetchExchangeQuote('BYBIT_PERP', 'BTCUSDT', false) : Promise.resolve({} as ExchangeQuote),
+    Promise.all(Array.from(binanceCoins).map(async coin => [coin, await fetchBinancePerpPrice(`${coin}USDT`)] as const))
+  ])
+  const binanceMap = new Map(binancePairs)
+  const now = Date.now()
+  const out: Array<[string, HubTick]> = []
+
+  for (const raw of tickers) {
+    const t = raw.toUpperCase()
+    let price: number | undefined
+    if (t.startsWith('KIMP:')) {
+      const coin = t.split(':')[1]
+      price = syntheticValue(t, upbit.get(`KRW-${coin}`)?.price, binanceMap.get(coin), fx.rate)
+    } else if (t === 'GAP:BTC_BYBIT_BINANCE') {
+      price = syntheticValue(t, bybitBtc.lastPrice, binanceMap.get('BTC'), null)
+    } else if (t === 'RATIO:ETHBTC') {
+      price = syntheticValue(t, binanceMap.get('ETH'), binanceMap.get('BTC'), null)
+    }
+    if (price !== undefined && Number.isFinite(price)) {
+      out.push([raw, { price, pct24h: 0, updatedAt: now }])
+    }
+  }
+  return out
+}
+
+tickerHub.setSyntheticPrices(fetchSyntheticTicks)
 
 const periodKey = (period: Period): string => `${period.multiplier}${period.timespan}`
 

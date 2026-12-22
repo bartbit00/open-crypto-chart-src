@@ -21,7 +21,8 @@ export interface UpbitLiveOptions {
   socket?: Pick<ReconnectingSocketOptions, 'WebSocketImpl' | 'windowTarget' | 'documentTarget' | 'backoffMs' | 'random'>
 }
 
-const CACHE_MAX_AGE_MS = 15_000
+const CACHE_MAX_AGE_MS = 25_000
+const UPBIT_DEFAULT_BACKOFF = [3000, 10_000, 30_000, 60_000]
 
 export function createUpbitLive (options: UpbitLiveOptions = {}) {
   const capability = MARKET_CAPABILITIES.UPBIT_KRW.ws
@@ -97,6 +98,7 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
   const openSocket = (): void => {
     lastSent = ''
     socket = createReconnectingSocket({
+      backoffMs: UPBIT_DEFAULT_BACKOFF,
       ...options.socket,
       url,
       binaryType: 'arraybuffer',
@@ -160,8 +162,19 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
     return addTo(set, (t: UpbitTicker) => listener(t), () => tickerSubs.delete(code))
   }
 
+  const seedTickers = (rows: UpbitTicker[]): void => {
+    for (const ticker of rows) {
+      if (!Number.isFinite(ticker.price)) continue
+      const existing = tickers.get(ticker.code)
+      if (existing && existing.receivedAt >= ticker.receivedAt) continue
+      tickers.set(ticker.code, ticker)
+      tickerSubs.get(ticker.code)?.forEach(listener => listener(ticker))
+    }
+  }
+
   return {
     getTicker,
+    seedTickers,
     subscribeTicker,
     subscribeCandle (code: string, unit: number, listener: (bar: ExtendedKLineData) => void): () => void {
       const type = `candle.${unit}m`
@@ -195,7 +208,7 @@ export function createUpbitLive (options: UpbitLiveOptions = {}) {
             }
           }))
         }
-        if (!socket || socket.status() === 'closed') {
+        if (!socket || socket.status() === 'closed' || socket.status() === 'reconnecting') {
           clearTimeout(timer)
           resolve()
         }

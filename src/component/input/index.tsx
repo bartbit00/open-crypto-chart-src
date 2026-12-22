@@ -16,6 +16,9 @@ import { JSX, Component, mergeProps, Show, createSignal, onMount } from 'solid-j
 
 export interface InputProps {
   class?: string
+  id?: string
+  name?: string
+  ariaLabel?: string
   style?: JSX.CSSProperties
   prefix?: JSX.Element
   suffix?: JSX.Element
@@ -59,6 +62,9 @@ const Input: Component<InputProps> = p => {
       </Show>  
       <input
         ref={(el) => { input = el }}
+        id={props.id}
+        name={props.name ?? 'klinecharts-pro-input'}
+        aria-label={props.ariaLabel ?? props.placeholder ?? undefined}
         class="value"
         placeholder={props.placeholder ?? ''}
         value={props.value}

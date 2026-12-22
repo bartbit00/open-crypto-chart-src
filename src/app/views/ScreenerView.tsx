@@ -324,6 +324,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
 
       <div class="sc-bar sc-toolbar" classList={{ expanded: tools() }}>
         <input
+          name="screenerSearch"
           type="search"
           class="sc-search"
           aria-label="종목 검색"
@@ -397,6 +398,7 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
             {field => {
               const input = (key: keyof ScreenerQuery, placeholder: string) => (
                 <input
+                  name={`screenerRange-${String(key)}`}
                   type="number"
                   step="any"
                   aria-label={`${field.label} ${placeholder}`}
@@ -420,12 +422,12 @@ const ScreenerView: Component<ScreenerViewProps> = props => {
             }}
           </For>
           <label class="sc-check">
-            <input type="checkbox" checked={query().onlyFavorites} onChange={e => setFilter({ onlyFavorites: e.currentTarget.checked })} />
+            <input name="screenerOnlyFavorites" type="checkbox" checked={query().onlyFavorites} onChange={e => setFilter({ onlyFavorites: e.currentTarget.checked })} />
             관심종목만
           </label>
           <label class="sc-check">
             정렬
-            <select onChange={e => setView({ sortBy: e.currentTarget.value as ScreenerSortKey })}>
+            <select name="screenerSortBy" onChange={e => setView({ sortBy: e.currentTarget.value as ScreenerSortKey })}>
               <For each={Object.entries(SORT_LABELS)}>
                 {([id, text]) => <option value={id} selected={query().sortBy === id}>{text}</option>}
               </For>

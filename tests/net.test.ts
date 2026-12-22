@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRateLimitedQueue, RateLimitError } from '../src/datafeed/net/rateLimitedQueue'
 import { createReconnectingSocket } from '../src/datafeed/net/reconnectingSocket'
 import { createUpbitLive } from '../src/datafeed/live/upbitLive'
+import { createTickerHub } from '../src/datafeed/live/tickerHub'
 import { createBinanceMiniTicker } from '../src/datafeed/live/binanceMiniTicker'
 import MultiExchangeDatafeed from '../src/datafeed/MultiExchangeDatafeed'
 
@@ -243,6 +244,64 @@ describe('upbitLive', () => {
     expect(latest().sent).toContain('PING')
     live.close()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('seedTickers로 REST 폴백 시세를 공유 캐시와 구독자에 즉시 반영하고, 재연결 중에는 waitForTickers가 바로 돌아온다', async () => {
+    vi.useFakeTimers()
+    const live = createUpbitLive({ socket: { WebSocketImpl: FakeSocket } })
+    const seen: number[] = []
+    live.subscribeTicker('KRW-BTC', t => seen.push(t.price))
+    latest().drop()
+    expect(live.status()).toBe('reconnecting')
+
+    // 재연결 상태에서는 3초를 헛되이 기다리지 않고 즉시 반환한다
+    const waited = live.waitForTickers(['KRW-BTC'], 3000)
+    await expect(waited).resolves.toBeUndefined()
+
+    live.seedTickers([{
+      code: 'KRW-BTC',
+      price: 130_000_000,
+      changePct: 1.2,
+      accTradePrice24h: 100,
+      tradeVolume: 1,
+      tradeTs: Date.now(),
+      receivedAt: Date.now(),
+      isSnapshot: true
+    }])
+    expect(live.getTicker('KRW-BTC')?.price).toBe(130_000_000)
+    expect(seen).toEqual([130_000_000])
+    live.close()
+  })
+})
+
+describe('tickerHub 시드 및 합성 일괄 조회', () => {
+  it('BINANCE_PERP 구독 시 기존 캐시를 즉시 내보내고 syntheticPrices 배치 리졸버로 합성 종목을 채운다', async () => {
+    const received: Record<string, number> = {}
+    const hub = createTickerHub({
+      binance: {
+        subscribe: () => () => {},
+        getTicker: sym => sym === 'XRPUSDT'
+          ? { symbol: 'XRPUSDT', price: 2.5, changePct: 3.1, quoteVolume: 1000, eventTs: 1, receivedAt: Date.now() }
+          : undefined
+      },
+      upbit: {
+        subscribeTicker: () => () => {},
+        getTicker: () => undefined
+      },
+      isHidden: () => false
+    })
+    hub.setSyntheticPrices(async tickers => tickers.map(t => [t, { price: t === 'KIMP:BTC' ? 1.85 : 0.032, pct24h: 0, updatedAt: Date.now() }]))
+
+    const off = hub.watch(['BINANCE_PERP:XRPUSDT', 'SYNTHETIC:KIMP:BTC', 'SYNTHETIC:RATIO:ETHBTC'], rows => {
+      for (const [k, v] of Object.entries(rows)) if (v) received[k] = v.price
+    })
+    // BINANCE_PERP 캐시는 동기 즉시 반영
+    expect(received['BINANCE_PERP:XRPUSDT']).toBe(2.5)
+    await vi.waitFor(() => {
+      expect(received['SYNTHETIC:KIMP:BTC']).toBe(1.85)
+      expect(received['SYNTHETIC:RATIO:ETHBTC']).toBe(0.032)
+    })
+    off()
   })
 })
 

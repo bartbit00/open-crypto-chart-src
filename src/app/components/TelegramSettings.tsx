@@ -47,11 +47,12 @@ const TelegramSettings: Component = () => {
   return (
     <details class="al-telegram">
       <summary>텔레그램 알림 (선택){saved.enabled ? ' · 켜짐' : ''}</summary>
-      <div class="al-tg-body">
+      <form class="al-tg-body" onSubmit={e => { e.preventDefault(); save() }}>
         <div class="al-limit">
           토큰은 이 브라우저에만 암호화 없이 저장되며 백업·공유 링크에는 담기지 않습니다. 알림 전용 봇을 사용해 주세요.
         </div>
         <input
+          name="telegramBotToken"
           type="password"
           autocomplete="off"
           spellcheck={false}
@@ -61,6 +62,7 @@ const TelegramSettings: Component = () => {
           onInput={e => setBotToken(e.currentTarget.value)}
         />
         <input
+          name="telegramChatId"
           autocomplete="off"
           spellcheck={false}
           aria-label="Telegram Chat ID"
@@ -69,7 +71,7 @@ const TelegramSettings: Component = () => {
           onInput={e => setChatId(e.currentTarget.value)}
         />
         <label>
-          <input type="checkbox" checked={enabled()} onChange={e => setEnabled(e.currentTarget.checked)} />
+          <input name="telegramEnabled" type="checkbox" checked={enabled()} onChange={e => setEnabled(e.currentTarget.checked)} />
           알람이 울리면 텔레그램으로 보내기
         </label>
         <div class="al-row">
@@ -80,7 +82,7 @@ const TelegramSettings: Component = () => {
         <Show when={status()}>
           <div role="status" class={status()!.ok ? 'al-ok' : 'al-error'}>{status()!.text}</div>
         </Show>
-      </div>
+      </form>
     </details>
   )
 }

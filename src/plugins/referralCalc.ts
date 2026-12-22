@@ -52,6 +52,13 @@ export const DEFAULT_REFERRAL_EXCHANGES: ReferralExchange[] = [
   }
 ]
 
+export const PLACEHOLDER_REFERRAL_CODE = 'YOUR_CODE'
+
+export function isPlaceholderReferralCode (code?: string): boolean {
+  const trimmed = code?.trim() ?? ''
+  return trimmed.length === 0 || trimmed.toUpperCase() === PLACEHOLDER_REFERRAL_CODE
+}
+
 export function calculatePayback (
   marginUsdt: number,
   leverage: number,

@@ -74,6 +74,8 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
               <>
                 <span >{fieldLabel(d)}</span>
                 <Input
+                  name={`indicatorParam-${i}`}
+                  ariaLabel={fieldLabel(d)}
                   style={{ width: '200px' }}
                   value={calcParams()[i] ?? ''}
                   precision={d.precision}

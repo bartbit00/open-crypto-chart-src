@@ -85,6 +85,8 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
         <li class="title">{i18n('indicator_template', props.locale)}</li>
         <li class="template-form">
           <input
+            name="indicatorTemplateName"
+            aria-label={i18n('indicator_template_name', props.locale)}
             type="text"
             maxLength={40}
             value={templateName()}

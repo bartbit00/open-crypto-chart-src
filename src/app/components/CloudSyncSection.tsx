@@ -104,8 +104,9 @@ const CloudSyncSection: Component<CloudSyncSectionProps> = props => {
   return (
     <details class="oc-sync">
       <summary>GitHub 기기 동기화{saved().token ? ' · 연결됨' : ''}</summary>
-      <div class="oc-sync-body">
+      <form class="oc-sync-body" onSubmit={e => e.preventDefault()}>
         <input
+          name="githubSyncToken"
           type="password"
           autocomplete="off"
           spellcheck={false}
@@ -115,6 +116,7 @@ const CloudSyncSection: Component<CloudSyncSectionProps> = props => {
           onInput={e => setToken(e.currentTarget.value)}
         />
         <input
+          name="githubSyncGistId"
           autocomplete="off"
           spellcheck={false}
           aria-label="Gist ID"
@@ -146,7 +148,7 @@ const CloudSyncSection: Component<CloudSyncSectionProps> = props => {
         </Show>
         <div class="oc-sync-note">토큰은 이 브라우저에만 저장되며 백업·Gist에는 담기지 않습니다.</div>
         <div class="oc-sync-note">알람을 바꾼 뒤에는 저장(Push)해야 GitHub Actions 알람에 반영됩니다.</div>
-      </div>
+      </form>
     </details>
   )
 }

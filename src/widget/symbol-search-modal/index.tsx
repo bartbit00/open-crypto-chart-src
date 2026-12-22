@@ -74,6 +74,7 @@ const SymbolSearchModal: Component<SymbolSearchModalProps> = props => {
       width={460}
       onClose={props.onClose}>
       <Input
+        name="symbolSearchQuery"
         class="klinecharts-pro-symbol-search-modal-input"
         placeholder={i18n('symbol_code', props.locale)}
         autoFocus={true}

@@ -118,7 +118,7 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
             <For each={SYNC_LABELS}>
               {item => (
                 <label>
-                  <input type="checkbox" checked={props.sync[item.key]} onChange={e => props.onSync(item.key, e.currentTarget.checked)} />
+                  <input name={`sync-${item.key}`} type="checkbox" checked={props.sync[item.key]} onChange={e => props.onSync(item.key, e.currentTarget.checked)} />
                   {item.label}
                 </label>
               )}
@@ -165,6 +165,8 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
                   }
                 >
                   <input
+                    name="layoutPresetRename"
+                    aria-label="배치 이름 변경"
                     ref={el => setTimeout(() => el.focus())}
                     value={editing()?.value ?? ''}
                     onInput={e => setEditing({ id: preset.id, value: e.currentTarget.value })}
@@ -178,6 +180,8 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
           </For>
           <div class="oc-menu-item">
             <input
+              name="layoutPresetName"
+              aria-label="지금 배치 이름"
               placeholder="지금 배치 이름"
               value={name()}
               onInput={e => setName(e.currentTarget.value)}
@@ -194,6 +198,8 @@ const LayoutMenu: Component<LayoutMenuProps> = props => {
             <button type="button" onClick={() => props.onExport()}>내보내기</button>
             <button type="button" onClick={() => fileRef?.click()}>불러오기</button>
             <input
+              name="backupImportFile"
+              aria-label="백업 파일 불러오기"
               ref={fileRef}
               type="file"
               accept="application/json,.json"

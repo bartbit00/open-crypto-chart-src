@@ -52,6 +52,8 @@ const DrawingFloatingBar: Component<DrawingFloatingBarProps> = props => {
       <Show when={props.overlayName === 'textNote' && props.onTextChange}>
         <span class="divider" />
         <input
+          name="drawingNoteText"
+          aria-label="메모 내용 입력"
           type="text"
           class="note-input"
           placeholder="메모 내용 입력"

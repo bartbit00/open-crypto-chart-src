@@ -110,6 +110,8 @@ const ShareChartModal: Component<ShareChartModalProps> = props => {
           <div class="section-label">1. 작도가 살아있는 인터랙티브 공유 링크 (다른 친구가 열면 선·메모 그대로 복원)</div>
           <div class="share-url-row">
             <input
+              name="shareChartUrl"
+              aria-label="차트 공유 링크"
               type="text"
               readonly
               value={props.shareUrl}

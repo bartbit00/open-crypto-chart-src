@@ -131,7 +131,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
             <button type="button" onClick={() => setPicked(null)}>현재 종목</button>
           </Show>
         </div>
-        <input aria-label="다른 종목 검색" placeholder="다른 종목 검색" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
+        <input name="alertSymbolSearch" aria-label="다른 종목 검색" placeholder="다른 종목 검색" value={query()} onInput={e => setQuery(e.currentTarget.value)} />
         <Show when={results().length > 0}>
           <div class="al-results">
             <For each={results()}>
@@ -145,6 +145,7 @@ const AlertPanel: Component<AlertPanelProps> = props => {
           </div>
         </Show>
         <input
+          name="alertTargetPrice"
           type="number"
           step="any"
           aria-label="목표가"
@@ -153,17 +154,17 @@ const AlertPanel: Component<AlertPanelProps> = props => {
           onInput={e => setTargetInput(e.currentTarget.value)}
         />
         <div class="al-row">
-          <select aria-label="조건" value={direction()} onChange={e => setDirection(e.currentTarget.value as AlertDirection)}>
+          <select name="alertDirection" aria-label="조건" value={direction()} onChange={e => setDirection(e.currentTarget.value as AlertDirection)}>
             <For each={Object.entries(DIRECTION_LABELS)}>
               {([value, text]) => <option value={value} selected={value === direction()}>{text}</option>}
             </For>
           </select>
-          <select aria-label="횟수" value={repeat()} onChange={e => setRepeat(e.currentTarget.value as AlertRepeat)}>
+          <select name="alertRepeat" aria-label="횟수" value={repeat()} onChange={e => setRepeat(e.currentTarget.value as AlertRepeat)}>
             <option value="once">한 번만</option>
             <option value="every">매번</option>
           </select>
         </div>
-        <input aria-label="메모" placeholder="메모 (선택)" maxLength={80} value={note()} onInput={e => setNote(e.currentTarget.value)} />
+        <input name="alertNote" aria-label="메모" placeholder="메모 (선택)" maxLength={80} value={note()} onInput={e => setNote(e.currentTarget.value)} />
         <button type="submit" class="al-submit">알람 만들기</button>
         <Show when={error()}><div class="al-error">{error()}</div></Show>
       </form>

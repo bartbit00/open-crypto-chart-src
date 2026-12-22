@@ -52,6 +52,8 @@ export const ShortcutHelpModal: Component<ShortcutHelpModalProps> = props => {
         <div class="shortcut-search-bar">
           <input
             ref={searchInputRef}
+            name="shortcutSearch"
+            aria-label="단축키 또는 기능 검색"
             type="text"
             placeholder="단축키 또는 기능 검색 (예: 수평선, 리플레이, 줌, Alt)..."
             value={query()}

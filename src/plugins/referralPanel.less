@@ -198,6 +198,13 @@
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .ex-pending {
+      font-size: 10.5px;
+      color: var(--klinecharts-pro-text-second-color);
+      opacity: 0.85;
     }
   }
 
@@ -225,6 +232,17 @@
     margin: 0;
     font-size: 11px;
     color: #10b981;
+  }
+}
+
+@media (max-width: 768px) {
+  .klinecharts-pro-referral-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    width: 100%;
+    min-width: 0;
+    border-left: 0;
   }
 }
 
