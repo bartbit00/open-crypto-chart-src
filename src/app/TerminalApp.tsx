@@ -6,6 +6,8 @@ import {
   SymbolInfo,
   fetchLiveMarketSummary
 } from '../index'
+import { alertEngine } from '../alerts/alertEngine'
+import { alertStore, TERMINAL_ALERT_PREFIX } from '../alerts/alertStore'
 import type { LiveMarketSummary } from '../datafeed/MultiExchangeDatafeed'
 import { binanceMiniTicker } from '../datafeed/live/binanceMiniTicker'
 import { upbitLive } from '../datafeed/live/upbitLive'
@@ -14,6 +16,7 @@ import { exchangeOf, normalizeTicker, toMarketKey } from '../datafeed/marketKey'
 import { catalogKeyMap, getCatalogSymbols, subscribeCatalog } from '../datafeed/symbolCatalog'
 import { COLOR_PRESETS } from '../plugins/colorPresets'
 import { createBackup, parseBackup, restoreBackup } from '../storage/backup'
+import AlertPanel from './components/AlertPanel'
 import ChartGrid, { PaneChangeFlags } from './components/ChartGrid'
 import LayoutMenu from './components/LayoutMenu'
 import ReviewBar from './components/ReviewBar'
@@ -70,6 +73,12 @@ const TerminalApp: Component = () => {
   const [review, setReview] = createSignal<ReviewQueue | null>(null)
   let visibleSymbols: SymbolInfo[] = []
 
+  alertStore.migrateV1(TERMINAL_ALERT_PREFIX)
+  const [alerts, setAlerts] = createSignal(alertStore.list())
+  const [alertFires, setAlertFires] = createSignal(alertStore.fires())
+  const [soundOn, setSoundOn] = createSignal(alertStore.isSoundOn())
+  const activeAlertCount = () => alerts().filter(a => a.status === 'active').length
+
   const theme = createMemo(() => ws().theme)
   const timezone = createMemo(() => ws().timezone)
   const colorPreset = createMemo(() => ws().colorPreset)
@@ -79,6 +88,7 @@ const TerminalApp: Component = () => {
   const drawingBar = createMemo(() => ws().ui.drawingBar)
   const watchlistOpen = createMemo(() => ws().ui.watchlistOpen)
   const crosshairSync = createMemo(() => ws().sync.crosshair)
+  const sidebarTab = createMemo(() => ws().ui.sidebarTab)
 
   const workspaceSaver = createDebouncedSaver<WorkspaceV2>(value => { saveWorkspace(value) })
   createEffect(() => workspaceSaver.schedule(ws()))
@@ -248,6 +258,13 @@ const TerminalApp: Component = () => {
 
   onMount(() => {
     document.documentElement.setAttribute('data-theme', theme())
+    const offAlerts = alertStore.subscribe(() => batch(() => {
+      setAlerts(alertStore.list())
+      setAlertFires(alertStore.fires())
+      setSoundOn(alertStore.isSoundOn())
+    }))
+    // 배치를 새로 불러 패널이 모두 다시 만들어져도 리더 자리를 놓지 않는다
+    const stopAlertEngine = alertEngine.start()
     const clock = setInterval(() => setNow(Date.now()), 2000)
     const offMini = binanceMiniTicker.subscribe(rows => {
       for (const row of rows) {
@@ -306,6 +323,8 @@ const TerminalApp: Component = () => {
       window.removeEventListener('pagehide', workspaceSaver.flush)
       workspaceSaver.flush()
       clearInterval(clock)
+      offAlerts()
+      stopAlertEngine()
       offMini()
       offCatalog()
       offUsdt()
@@ -544,16 +563,37 @@ const TerminalApp: Component = () => {
           }}
         />
 
-        <WatchlistPanel
-          open={watchlistOpen()}
-          state={watchlists()}
-          catalog={catalog()}
-          activeSymbol={activeSymbol()}
-          onChange={updateWatchlists}
-          onSelect={selectWatchSymbol}
-          onStartReview={startReview}
-          onVisibleChange={symbols => { visibleSymbols = symbols }}
-        />
+        <div class="oc-sidebar" classList={{ closed: !watchlistOpen() }}>
+          <div class="oc-side-tabs">
+            <button type="button" class={sidebarTab() === 'watch' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'watch' })}>
+              ★ 관심종목
+            </button>
+            <button type="button" class={sidebarTab() === 'alerts' ? 'active' : ''} onClick={() => updateUi({ sidebarTab: 'alerts' })}>
+              🔔 알람 ({activeAlertCount()})
+            </button>
+          </div>
+          <WatchlistPanel
+            open={watchlistOpen() && sidebarTab() === 'watch'}
+            state={watchlists()}
+            catalog={catalog()}
+            activeSymbol={activeSymbol()}
+            onChange={updateWatchlists}
+            onSelect={selectWatchSymbol}
+            onStartReview={startReview}
+            onVisibleChange={symbols => { visibleSymbols = symbols }}
+          />
+          <Show when={watchlistOpen() && sidebarTab() === 'alerts'}>
+            <AlertPanel
+              alerts={alerts()}
+              fires={alertFires()}
+              soundOn={soundOn()}
+              activeSymbol={activeSymbol()}
+              currentPrice={activeQuote()?.price}
+              catalog={catalog()}
+              onSelect={selectWatchSymbol}
+            />
+          </Show>
+        </div>
       </div>
     </div>
   )

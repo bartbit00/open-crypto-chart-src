@@ -61,12 +61,9 @@ import {
 } from './storage/drawingSync'
 import { getDrawingStorageKey } from './storage/drawingStorage'
 import { toMarketKey } from './datafeed/marketKey'
-import {
-  evaluatePriceAlerts,
-  loadPriceAlerts,
-  savePriceAlerts,
-  sendBrowserAndWebhookAlert
-} from './plugins/priceAlert'
+import { alertStore, inferDirection, isValidAlertPrice } from './alerts/alertStore'
+import { alertEngine, formatFireMessage } from './alerts/alertEngine'
+import { ALERT_LINE_GROUP, ALERT_LINE_NAME } from './extension/alertLine'
 import { UndoStack } from './storage/undoManager'
 import { createChartSession } from './chart/chartSession'
 import { periodToMs } from './datafeed/MultiExchangeDatafeed'
@@ -81,7 +78,7 @@ import {
 } from './storage/drawingStorage'
 
 import {
-  SymbolInfo, Period, ChartProOptions, ChartPro, ExtendedKLineData, PriceAlertItem,
+  SymbolInfo, Period, ChartProOptions, ChartPro, ExtendedKLineData,
   ColorPreset, CrosshairInput, IndicatorState, IndicatorStateSet
 } from './types'
 
@@ -216,8 +213,6 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [replayPlaying, setReplayPlaying] = createSignal(false)
   const [replayTime, setReplayTime] = createSignal<number | undefined>(undefined)
 
-  // 가격 알림 상태
-  const [alerts, setAlerts] = createSignal<PriceAlertItem[]>(loadPriceAlerts(props.storageKey))
   const [toastMsg, setToastMsg] = createSignal('')
   const [yAxisType, setYAxisType] = createSignal<YAxisScaleType>('normal')
   const [gridVisible, setGridVisible] = createSignal(true)
@@ -232,6 +227,54 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const showToast = (msg: string) => {
     setToastMsg(msg)
     setTimeout(() => setToastMsg(''), 4500)
+  }
+
+  let alertDragging = false
+  let stopAlerts: Array<() => void> = []
+
+  /** 화면의 봉과 선택 종목이 같은 종목일 때만 그 종목의 알람선·현재가를 믿는다 */
+  const chartMatchesSymbol = (): boolean => chartSymbol !== null && toMarketKey(chartSymbol) === toMarketKey(symbol())
+
+  const renderAlertLines = () => {
+    if (!widget || alertDragging) return
+    widget.removeOverlay({ groupId: ALERT_LINE_GROUP })
+    if (!chartMatchesSymbol()) return
+    const key = toMarketKey(symbol())
+    const precision = Math.max(0, Math.min(8, symbol().pricePrecision ?? 2))
+    for (const alert of alertStore.list()) {
+      if (alert.status !== 'active' || alert.symbolKey !== key) continue
+      widget.createOverlay({
+        id: `oc_line_${alert.id}`,
+        name: ALERT_LINE_NAME,
+        groupId: ALERT_LINE_GROUP,
+        points: [{ value: alert.targetPrice }],
+        lock: false,
+        visible: true,
+        mode: 'normal' as OverlayMode,
+        extendData: { label: alert.targetPrice.toLocaleString(undefined, { maximumFractionDigits: 8 }) },
+        // 처리하지 않으면 라이브러리가 우클릭한 도형을 지운다
+        onRightClick: () => true,
+        onPressedMoveStart: () => {
+          alertDragging = true
+          return false
+        },
+        onPressedMoveEnd: (event: any) => {
+          const value = event?.overlay?.points?.[0]?.value
+          alertDragging = false
+          setTimeout(() => {
+            if (disposed) return
+            if (typeof value === 'number' && value !== alert.targetPrice) {
+              const rounded = Number(value.toFixed(precision))
+              if (isValidAlertPrice(alert.symbolKey, rounded)) {
+                alertStore.updateAlertPrice(alert.id, rounded, lastPrice())
+              }
+            }
+            renderAlertLines()
+          }, 0)
+          return true
+        }
+      })
+    }
   }
 
   const [indicatorSettingModalParams, setIndicatorSettingModalParams] = createSignal({
@@ -420,6 +463,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     } finally {
       suppressOverlayPersist = false
     }
+    // 위에서 도형을 모두 지웠으므로 알람선을 다시 올린다
+    renderAlertLines()
   }
 
   const restoreDrawingsForCurrentSymbol = (bars: ExtendedKLineData[]) => {
@@ -687,26 +732,20 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     widget?.setStyles({ grid: { show: next } })
   }
 
-  const addAlertQuick = (condition: 'above' | 'below', targetPrice: number, note?: string) => {
+  const addAlertQuick = (targetPrice: number, note?: string) => {
+    if (!chartMatchesSymbol()) {
+      showToast('시세를 불러오는 중입니다. 잠시 후 다시 시도해 주세요')
+      return
+    }
     const precision = symbol()?.pricePrecision ?? 2
     const rounded = Number(targetPrice.toFixed(Math.max(0, Math.min(8, precision))))
-    const item: PriceAlertItem = {
-      id: `alert_${Date.now()}`,
-      ticker: symbol().ticker,
-      exchange: symbol().exchange ?? 'BINANCE_PERP',
-      condition,
-      targetPrice: rounded,
-      note,
-      triggered: false,
-      createdAt: Date.now()
-    }
-    const next = [item, ...alerts()]
-    setAlerts(next)
-    savePriceAlerts(props.storageKey, next)
+    const direction = inferDirection(rounded, lastPrice())
+    if (!alertStore.addAlert({ symbol: symbol(), direction, targetPrice: rounded, note })) return
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {})
     }
-    showToast(`[${symbol().shortName ?? symbol().ticker}] ${rounded} ${condition === 'above' ? '돌파' : '이탈'} 알림 추가됨`)
+    const label = direction === 'cross_up' ? '돌파' : direction === 'cross_down' ? '이탈' : '도달'
+    showToast(`[${symbol().shortName ?? symbol().ticker}] ${rounded} ${label} 알림 추가됨`)
   }
 
   const duplicateOverlayById = (overlayId: string) => {
@@ -929,6 +968,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const next = order[(order.indexOf(magnetMode()) + 1) % order.length]
     setMagnetMode(next)
     widget?.overrideOverlay({ mode: next as OverlayMode })
+    renderAlertLines()
     showToast(`자석 모드: ${labels[next]}`)
   }
 
@@ -1001,20 +1041,6 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }, 450)
   }
 
-  const handleAlertCheck = (price: number) => {
-    if (!Number.isFinite(price)) return
-    setLastPrice(price)
-    const s = symbol()
-    const { triggered, nextAlerts } = evaluatePriceAlerts(alerts(), s.ticker, s.exchange ?? 'BINANCE_PERP', price)
-    if (triggered.length > 0) {
-      setAlerts(nextAlerts)
-      savePriceAlerts(props.storageKey, nextAlerts)
-      const first = triggered[0]
-      sendBrowserAndWebhookAlert(first, price, props.referral?.telegramWebhookUrl)
-      showToast(`[${first.ticker}] 목표가 ${first.targetPrice} ${first.condition === 'above' ? '돌파' : '이탈'} (현재 ${price})`)
-    }
-  }
-
   // applyNewData는 화면 위치를 초기화하므로 과거를 보던 중이면 같은 봉으로 되돌린다
   const applyBarsKeepingView = () => {
     if (!widget) return
@@ -1054,7 +1080,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const handleTick = (gen: number, s: SymbolInfo, p: Period, data: ExtendedKLineData) => {
     const result = session.applyTick(gen, data, periodToMs(p))
     if (result === 'discard' || result === 'blocked' || result === 'ignore-stale') return
-    handleAlertCheck(data.close)
+    if (Number.isFinite(data.close)) setLastPrice(data.close)
     if (result === 'require-backfill') resync(gen, s, p, data)
     else widget?.updateData({ ...data })
   }
@@ -1305,6 +1331,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         const nextVis = !drawingsVisible()
         setDrawingsVisible(nextVis)
         widget?.overrideOverlay({ visible: nextVis })
+        renderAlertLines()
         persistDrawings()
         showToast(nextVis ? '모든 작도 도형 표시됨' : '모든 작도 도형 일시 숨김')
         return
@@ -1335,7 +1362,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         e.preventDefault()
         const lp = lastPrice()
         if (typeof lp === 'number' && Number.isFinite(lp)) {
-          addAlertQuick('above', lp, '단축키 빠른 알림')
+          addAlertQuick(lp, '단축키 빠른 알림')
         }
         return
       }
@@ -1443,6 +1470,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   // 도형을 차트 밖에서 놓아 종료 콜백이 오지 않는 경우
   const releasePointer = () => {
     setTimeout(() => {
+      if (alertDragging && !disposed) {
+        alertDragging = false
+        renderAlertLines()
+      }
       if (!pressedMoving || disposed) return
       pressedMoving = false
       persistDrawings()
@@ -1456,6 +1487,18 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('hashchange', applyIncomingShareHash)
     applyIncomingShareHash()
+
+    alertStore.migrateV1(props.storageKey)
+    if (props.referral?.telegramWebhookUrl) alertEngine.setWebhookUrl(props.referral.telegramWebhookUrl)
+    stopAlerts = [
+      alertStore.subscribe(renderAlertLines),
+      alertEngine.onFire(fires => {
+        const paneEl = (widgetRef as HTMLElement | undefined)?.closest('.oc-pane')
+        if (paneEl && !paneEl.classList.contains('active')) return
+        showToast(fires.map(formatFireMessage).join('\n'))
+      }),
+      alertEngine.start()
+    ]
 
     widget = init(widgetRef!, {
       customApi: {
@@ -1613,6 +1656,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   onCleanup(() => {
     disposed = true
+    stopAlerts.forEach(off => off())
     session.begin()
     stopReplayTimer()
     drawingSubscriber.dispose()
@@ -1646,6 +1690,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
     stopReplayTimer()
     setReplayActive(false)
+    // 새 종목 봉이 올 때까지 이전 종목의 알람선을 걷어 둔다
+    widget?.removeOverlay({ groupId: ALERT_LINE_GROUP })
     const s = symbol()
     const p = period()
     const gen = session.begin()
@@ -2056,14 +2102,17 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             onDrawingItemClick={overlay => { createTrackedOverlay(overlay) }}
             onModeChange={mode => {
               widget?.overrideOverlay({ mode: mode as OverlayMode })
+              renderAlertLines()
               persistDrawings()
             }}
             onLockChange={lock => {
               widget?.overrideOverlay({ lock })
+              renderAlertLines()
               persistDrawings()
             }}
             onVisibleChange={visible => {
               widget?.overrideOverlay({ visible })
+              renderAlertLines()
               persistDrawings()
             }}
             onRemoveClick={() => {
@@ -2095,7 +2144,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           canStartReplay={session.bars.length >= 30 && !replayActive()}
           onClose={() => setContextMenu(prev => ({ ...prev, visible: false }))}
           onResetView={resetChartView}
-          onAddPriceAlert={(price, condition) => addAlertQuick(condition, price, '우클릭 빠른 알림')}
+          onAddPriceAlert={price => addAlertQuick(price, '우클릭 빠른 알림')}
           onDrawHorizontalLine={(price, timestamp) => {
             createTrackedOverlay({
               name: 'horizontalStraightLine',
@@ -2198,17 +2247,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             options={props.referral}
             currentTicker={symbol().shortName ?? symbol().ticker}
             currentExchange={symbol().exchange ?? 'BINANCE_PERP'}
-            lastPrice={lastPrice()}
-            alerts={alerts()}
             drawingCount={drawingCount()}
-            onAddAlert={(condition, targetPrice, note) => {
-              addAlertQuick(condition, targetPrice, note)
-            }}
-            onDeleteAlert={id => {
-              const next = alerts().filter(a => a.id !== id)
-              setAlerts(next)
-              savePriceAlerts(props.storageKey, next)
-            }}
             onExportDrawings={() => {
               const json = exportDrawings()
               const blob = new Blob([json], { type: 'application/json' })

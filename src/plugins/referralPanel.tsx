@@ -1,5 +1,5 @@
 import { Component, For, Show, createMemo, createSignal } from 'solid-js'
-import { PriceAlertItem, ReferralExchange, ReferralPluginOptions } from '../types'
+import { ReferralExchange, ReferralPluginOptions } from '../types'
 import { DEFAULT_REFERRAL_EXCHANGES, calculatePayback } from './referralCalc'
 import { DEFAULT_EVENT_PRESETS, calculateEventRealRoi } from './eventRoiCalc'
 
@@ -10,11 +10,7 @@ export interface ReferralPanelProps {
   options?: ReferralPluginOptions
   currentTicker: string
   currentExchange: string
-  lastPrice?: number
-  alerts: PriceAlertItem[]
   drawingCount: number
-  onAddAlert: (condition: 'above' | 'below', targetPrice: number, note?: string) => void
-  onDeleteAlert: (id: string) => void
   onExportDrawings: () => void
   onImportDrawings: (json: string) => void
   onClearDrawings: () => void
@@ -22,7 +18,7 @@ export interface ReferralPanelProps {
 }
 
 const ReferralPanel: Component<ReferralPanelProps> = props => {
-  const [activeTab, setActiveTab] = createSignal<'payback' | 'roi' | 'alerts'>('payback')
+  const [activeTab, setActiveTab] = createSignal<'payback' | 'roi' | 'backup'>('payback')
 
   // 탭 1: 페이백 계산 상태
   const [margin, setMargin] = createSignal(props.options?.defaultMargin ?? 10000)
@@ -64,11 +60,6 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
     paybackPct: evPayback()
   }))
 
-  // 탭 3: 가격 알림 입력 상태
-  const [alertCond, setAlertCond] = createSignal<'above' | 'below'>('above')
-  const [alertPriceInput, setAlertPriceInput] = createSignal('')
-  const [alertNoteInput, setAlertNoteInput] = createSignal('')
-
   const handleCopy = async (ex: ReferralExchange) => {
     if (ex.referralCode && typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
@@ -88,7 +79,7 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
     <aside class="klinecharts-pro-referral-panel">
       <div class="panel-header">
         <div>
-          <h3>셀퍼럴 · 실ROI · 알림</h3>
+          <h3>셀퍼럴 · 실ROI · 백업</h3>
           <p class="sub">{props.currentTicker} ({props.currentExchange})</p>
         </div>
         <button type="button" class="close-btn" onClick={props.onClose} title="닫기">×</button>
@@ -97,9 +88,7 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
       <div class="panel-tabs">
         <button type="button" class={activeTab() === 'payback' ? 'active' : ''} onClick={() => setActiveTab('payback')}>페이백</button>
         <button type="button" class={activeTab() === 'roi' ? 'active' : ''} onClick={() => setActiveTab('roi')}>이벤트 실ROI</button>
-        <button type="button" class={activeTab() === 'alerts' ? 'active' : ''} onClick={() => setActiveTab('alerts')}>
-          알림·백업 ({props.alerts.filter(a => !a.triggered).length})
-        </button>
+        <button type="button" class={activeTab() === 'backup' ? 'active' : ''} onClick={() => setActiveTab('backup')}>작도 백업</button>
       </div>
 
       <Show when={activeTab() === 'payback'}>
@@ -269,75 +258,7 @@ const ReferralPanel: Component<ReferralPanelProps> = props => {
         </div>
       </Show>
 
-      <Show when={activeTab() === 'alerts'}>
-        <div class="panel-section">
-          <div class="section-title">빠른 가격 돌파 알림 ({props.lastPrice ? `현재가 ${props.lastPrice}` : '시세 대기'})</div>
-          <Show when={props.lastPrice}>
-            <div class="preset-row">
-              <button
-                type="button"
-                class="mini-btn primary"
-                onClick={() => props.onAddAlert('above', Number((props.lastPrice! * 1.01).toFixed(2)), '+1% 돌파')}
-              >
-                +1% 상향 ({(props.lastPrice! * 1.01).toFixed(2)})
-              </button>
-              <button
-                type="button"
-                class="mini-btn danger"
-                onClick={() => props.onAddAlert('below', Number((props.lastPrice! * 0.99).toFixed(2)), '-1% 이탈')}
-              >
-                -1% 하향 ({(props.lastPrice! * 0.99).toFixed(2)})
-              </button>
-            </div>
-          </Show>
-          <div class="alert-form">
-            <select value={alertCond()} onChange={e => setAlertCond(e.currentTarget.value as 'above' | 'below')}>
-              <option value="above">이상 (돌파)</option>
-              <option value="below">이하 (이탈)</option>
-            </select>
-            <input
-              type="number"
-              step="any"
-              placeholder="목표 가격"
-              value={alertPriceInput()}
-              onInput={e => setAlertPriceInput(e.currentTarget.value)}
-            />
-            <input
-              type="text"
-              placeholder="메모(선택)"
-              value={alertNoteInput()}
-              onInput={e => setAlertNoteInput(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              class="mini-btn primary"
-              onClick={() => {
-                const px = parseFloat(alertPriceInput())
-                if (!Number.isFinite(px) || px <= 0) return
-                props.onAddAlert(alertCond(), px, alertNoteInput().trim() || undefined)
-                setAlertPriceInput('')
-                setAlertNoteInput('')
-              }}
-            >
-              알림 등록
-            </button>
-          </div>
-          <div class="alert-list">
-            <For each={props.alerts}>
-              {a => (
-                <div class={`alert-row ${a.triggered ? 'triggered' : ''}`}>
-                  <div>
-                    <strong>{a.ticker}</strong> {a.condition === 'above' ? '≥' : '≤'} {a.targetPrice}
-                    <Show when={a.note}><span> · {a.note}</span></Show>
-                    <Show when={a.triggered}><span class="done-tag"> 발동됨</span></Show>
-                  </div>
-                  <button type="button" class="mini-btn danger" onClick={() => props.onDeleteAlert(a.id)}>삭제</button>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
-
+      <Show when={activeTab() === 'backup'}>
         <div class="panel-section">
           <div class="section-title">작도 백업 (현재 종목 {props.drawingCount}개)</div>
           <div class="drawing-actions">

@@ -19,9 +19,11 @@ export interface TickerHubOptions {
   fetchJson?: (url: string) => Promise<any>
   isHidden?: () => boolean
   intervalMs?: number
+  /** 주면 합성 종목(김프·갭·비율)도 주기 조회한다 */
+  syntheticPrice?: (ticker: string) => Promise<number | undefined>
 }
 
-type PolledExchange = 'BYBIT_PERP' | 'OKX_PERP' | 'BINANCE_SPOT'
+type PolledExchange = 'BYBIT_PERP' | 'OKX_PERP' | 'BINANCE_SPOT' | 'SYNTHETIC'
 
 const num = (value: unknown): number | undefined => {
   const n = parseFloat(String(value))
@@ -86,10 +88,19 @@ export function createTickerHub (options: TickerHubOptions = {}) {
   const spotUrl = (tickers: string[]): string =>
     `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(tickers))}`
 
+  const synthetic = async (tickers: string[]): Promise<Array<[string, HubTick]>> => {
+    const rows = await Promise.all(tickers.map(async (ticker): Promise<Array<[string, HubTick]>> => {
+      const price = await options.syntheticPrice!(ticker).catch(() => undefined)
+      return price === undefined ? [] : [[ticker, { price, pct24h: 0, updatedAt: Date.now() }]]
+    }))
+    return rows.flat()
+  }
+
   const polls: Record<PolledExchange, (tickers: string[]) => Promise<Array<[string, HubTick]>>> = {
     BYBIT_PERP: async () => parseBybitTickers(await fetchJson('https://api.bybit.com/v5/market/tickers?category=linear')),
     OKX_PERP: async () => parseOkxTickers(await fetchJson('https://www.okx.com/api/v5/market/tickers?instType=SWAP')),
-    BINANCE_SPOT: async tickers => parseSpotTickers(await fetchJson(spotUrl(tickers)))
+    BINANCE_SPOT: async tickers => parseSpotTickers(await fetchJson(spotUrl(tickers))),
+    SYNTHETIC: synthetic
   }
 
   const tickersOf = (keys: MarketKey[], exchange: MarketExchange): string[] =>
@@ -137,7 +148,7 @@ export function createTickerHub (options: TickerHubOptions = {}) {
 
       for (const exchange of Object.keys(polls) as PolledExchange[]) {
         const tickers = tickersOf(keys, exchange)
-        if (tickers.length === 0) continue
+        if (tickers.length === 0 || (exchange === 'SYNTHETIC' && !options.syntheticPrice)) continue
         let busy = false
         const poll = async (): Promise<void> => {
           if (busy || closed || isHidden()) return

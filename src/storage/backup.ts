@@ -6,6 +6,7 @@ import {
   WORKSPACE_V2_KEY,
   WorkspaceV2
 } from '../app/stores/workspaceStore'
+import { AlertV2, ALERTS_KEY, convertV1Alert, isAlertV2, readAlertData } from '../alerts/alertStore'
 import { isValidWatchlistState, WATCHLIST_STORAGE_KEY, WatchlistState } from '../app/stores/watchlistStore'
 import { MARKET_EXCHANGES } from '../datafeed/marketKey'
 import { sanitizeJson } from '../plugins/shareValidation'
@@ -25,6 +26,8 @@ export interface BackupFile {
   layouts: LayoutPreset[]
   watchlists: WatchlistState | null
   alerts: PriceAlertItem[]
+  /** 이전 백업에는 없다. 있으면 `alerts`(v1 원본) 대신 이것을 알람으로 쓴다 */
+  alertsV2?: AlertV2[]
   /** 키는 `거래소:티커` */
   drawings: Record<string, SavedDrawing[]>
 }
@@ -60,6 +63,7 @@ export function createBackup (prefix: string, storage: Storage = localStorage): 
     layouts: normalizePresets(readJson(storage, LAYOUTS_KEY)),
     watchlists: isValidWatchlistState(watchlists) ? watchlists : null,
     alerts: Array.isArray(alerts) ? alerts : [],
+    alertsV2: readAlertData(storage, prefix).alerts,
     drawings
   }
 }
@@ -92,6 +96,9 @@ export function parseBackup (text: string): BackupFile {
   if (data.watchlists !== null && !isValidWatchlistState(data.watchlists)) throw new Error('관심종목 형식이 올바르지 않습니다')
   if (!Array.isArray(data.layouts)) throw new Error('배치 형식이 올바르지 않습니다')
   if (!Array.isArray(data.alerts) || !data.alerts.every(isAlert)) throw new Error('알람 형식이 올바르지 않습니다')
+  if (data.alertsV2 !== undefined && (!Array.isArray(data.alertsV2) || !data.alertsV2.every(isAlertV2))) {
+    throw new Error('알람 형식이 올바르지 않습니다')
+  }
   if (typeof data.drawings !== 'object' || data.drawings === null || Array.isArray(data.drawings)) throw new Error('작도 형식이 올바르지 않습니다')
   for (const [key, list] of Object.entries(data.drawings)) {
     const exchange = key.split(':')[0]
@@ -115,6 +122,15 @@ export function restoreBackup (backup: BackupFile, prefix: string, storage: Stor
   const currentAlerts: PriceAlertItem[] = readJson(storage, alertKey(prefix)) ?? []
   const restoredIds = new Set(backup.alerts.map(a => a.id))
   writes.set(alertKey(prefix), JSON.stringify([...backup.alerts, ...currentAlerts.filter(a => !restoredIds.has(a.id))]))
+
+  const current = readAlertData(storage, prefix)
+  const incoming = backup.alertsV2 ?? backup.alerts.map(convertV1Alert)
+  const incomingIds = new Set(incoming.map(a => a.id))
+  writes.set(ALERTS_KEY, JSON.stringify({
+    version: 2,
+    migrated: Array.from(new Set([...current.migrated, prefix])),
+    alerts: [...incoming, ...current.alerts.filter(a => !incomingIds.has(a.id))]
+  }))
 
   for (const [suffix, list] of Object.entries(backup.drawings)) {
     const key = drawingPrefix(prefix) + suffix

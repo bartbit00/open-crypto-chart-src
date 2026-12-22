@@ -18,6 +18,7 @@ import abcd from './abcd'
 import xabcd from './xabcd'
 import { longPosition, shortPosition } from './positionOverlay'
 import { fixedRangeVp, measureRuler, scenarioPath, textNote } from './advancedDrawings'
+import alertLine from './alertLine'
 
 const overlays = [
   arrow,
@@ -26,7 +27,8 @@ const overlays = [
   measureRuler, textNote, scenarioPath, fixedRangeVp,
   fibonacciCircle, fibonacciSegment, fibonacciSpiral,
   fibonacciSpeedResistanceFan, fibonacciExtension, gannBox,
-  threeWaves, fiveWaves, eightWaves, anyWaves, abcd, xabcd
+  threeWaves, fiveWaves, eightWaves, anyWaves, abcd, xabcd,
+  alertLine
 ]
 
 export default overlays
