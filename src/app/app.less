@@ -1448,6 +1448,23 @@ html, body {
     }
 
     .klinecharts-pro-goto-realtime { min-height: 40px; }
+    .klinecharts-pro-price-auto {
+      min-width: 40px;
+      height: 22px;
+      right: 2px;
+      bottom: 1px;
+      padding: 0 6px;
+      touch-action: manipulation;
+      // 시각 알약은 시간축 24px 빈 모서리에 맞추고, 터치 히트 영역만 40×40px 이상 확보한다
+      &::before {
+        content: '';
+        position: absolute;
+        top: -16px;
+        right: -2px;
+        bottom: -2px;
+        left: -4px;
+      }
+    }
   }
 
   .oc-screener {

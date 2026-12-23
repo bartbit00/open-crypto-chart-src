@@ -90,6 +90,7 @@
     min-height: 0;
   }
   &-widget {
+    position: relative;
     flex: 1;
     min-width: 0;
     width: @widget-width;
@@ -97,6 +98,30 @@
     margin-left: 0;
     &[data-drawing-bar-visible="false"] {
       width: 100%;
+    }
+  }
+  // 가격축 아래, 시간축 오른쪽의 빈 모서리에 둔다
+  &-price-auto {
+    position: absolute;
+    right: 4px;
+    bottom: 3px;
+    z-index: 40;
+    height: 20px;
+    padding: 0 8px;
+    border: 1px solid var(--klinecharts-pro-border-color);
+    border-radius: 4px;
+    background-color: var(--klinecharts-pro-popover-background-color);
+    color: var(--klinecharts-pro-text-color);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    &:hover {
+      color: var(--klinecharts-pro-primary-color);
+      border-color: var(--klinecharts-pro-primary-color);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--klinecharts-pro-primary-color);
+      outline-offset: 1px;
     }
   }
 }

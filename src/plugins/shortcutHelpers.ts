@@ -27,6 +27,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ['← / →'], description: '차트 좌우 스크롤 (Shift 함께 누르면 빠른 이동)' },
       { keys: ['+ / -'], description: '차트 확대 / 축소' },
+      { keys: ['가격축 드래그'], description: '캔들 세로 확대(위로) / 축소(아래로)' },
+      { keys: ['가격축 더블클릭'], description: '가격 자동 맞춤 (터치는 두 번 탭)' },
       { keys: ['Alt', 'R'], description: '차트 뷰 초기화 (최신 봉 + Y축 자동 맞춤)' },
       { keys: ['Home'], description: '차트 뷰 초기화 (최신 봉 복귀)' },
       { keys: ['Alt', 'Shift', 'L'], description: '로그(Log) 스케일 토글' },

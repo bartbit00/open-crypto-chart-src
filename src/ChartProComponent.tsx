@@ -78,6 +78,7 @@ import {
 } from './alerts/lineValue'
 import { UndoStack } from './storage/undoManager'
 import { createChartSession } from './chart/chartSession'
+import { createPriceAxisScale, PriceAxisScale } from './chart/priceAxisScale'
 import { formatBarCountdown, remainingBarMs } from './chart/barCountdown'
 import { CompareBadge, createCompareController } from './chart/compareController'
 import CompareBadges from './plugins/compareBadges'
@@ -240,6 +241,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [toastMsg, setToastMsg] = createSignal('')
   let countdownDom: HTMLElement | undefined
   const [cornerHost, setCornerHost] = createSignal<HTMLElement | null>(null)
+  let axisScale: PriceAxisScale | undefined
+  const [widgetHost, setWidgetHost] = createSignal<HTMLElement | null>(null)
+  const [priceScaleManual, setPriceScaleManual] = createSignal(false)
   const [compareBadges, setCompareBadges] = createSignal<CompareBadge[]>([])
   const [compareSearchVisible, setCompareSearchVisible] = createSignal(false)
   let secondTimer: ReturnType<typeof setInterval> | null = null
@@ -642,12 +646,21 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const startIdx = typeof startIndex === 'number' && Number.isFinite(startIndex)
       ? Math.max(10, Math.min(session.bars.length - 1, Math.round(startIndex)))
       : Math.max(20, Math.floor(session.bars.length * 0.7))
+    axisScale?.resetAuto()
     renderReplaySlice(startIdx)
+    axisScale?.sync()
+  }
+
+  /** 시간축 위치는 두고 가격축만 자동 맞춤으로 되돌린다 */
+  const autoFitPrice = () => {
+    axisScale?.resetAuto()
+    widget?.setStyles({ yAxis: { type: yAxisType() as YAxisType } })
+    axisScale?.sync()
   }
 
   const resetChartView = () => {
     if (!widget) return
-    widget.setStyles({ yAxis: { type: yAxisType() as YAxisType } })
+    autoFitPrice()
     widget.scrollToRealTime(200)
     setScrolledBack(false)
   }
@@ -655,6 +668,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const applyYAxisScaleType = (nextType: YAxisScaleType) => {
     setYAxisType(nextType)
     widget?.setStyles({ yAxis: { type: nextType as YAxisType } })
+    axisScale?.sync()
   }
 
   const applyCandleType = (type: string) => {
@@ -678,6 +692,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     if (!current) return
     setCandleType(current.candle.type)
     setYAxisType(current.yAxis.type as YAxisScaleType)
+    axisScale?.sync()
   }
 
   const bumpIndicators = () => setIndicatorRevision(v => v + 1)
@@ -1163,7 +1178,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setReplayActive(false)
     session.setReplay(false)
     if (widget && session.bars.length > 0) {
+      axisScale?.resetAuto()
       widget.applyNewData(session.chartData(), true)
+      axisScale?.sync()
       // 리플레이 중에 버린 실시간 틱 구간을 다시 받는다
       resync(session.generation, symbol(), period())
     }
@@ -1721,6 +1738,14 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       widgetRef!.addEventListener('mouseleave', handleCrosshairLeave)
       widget.subscribeAction(ActionType.OnCrosshairChange, handleCrosshairMove)
 
+      axisScale = createPriceAxisScale({
+        host: widgetRef!,
+        chart: () => widget,
+        paneIds: () => untrack(() => ['candle_pane', ...Object.values(subIndicators())]),
+        onManualChange: setPriceScaleManual
+      })
+      setWidgetHost(widgetRef!)
+
       xAxisDomRef = widget.getDom('x_axis_pane', DomPosition.Main)
       xAxisDomRef?.addEventListener('dblclick', resetChartView)
     }
@@ -1829,6 +1854,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     window.removeEventListener('resize', documentResize)
     window.removeEventListener('keydown', handleKeyDown)
     window.removeEventListener('hashchange', applyIncomingShareHash)
+    axisScale?.dispose()
     dispose(widgetRef!)
   })
 
@@ -1873,7 +1899,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           setLastPrice(kLineDataList[kLineDataList.length - 1].close)
         }
         refreshIndicatorsContext(s, p)
+        axisScale?.resetAuto()
         widget?.applyNewData(session.chartData(), kLineDataList.length > 0)
+        axisScale?.sync()
         restoreDrawingsForCurrentSymbol(session.bars)
         compare.reload()
         updateCountdown()
@@ -2024,6 +2052,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     if (styles()) {
       widget?.setStyles(styles())
       setWidgetDefaultStyles(lodashClone(widget!.getStyles()))
+      axisScale?.sync()
     }
   })
 
@@ -2329,6 +2358,18 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           class='klinecharts-pro-widget'
           data-drawing-bar-visible={drawingBarVisible()}
           onContextMenu={handleWidgetContextMenu}/>
+        <Show when={widgetHost() && priceScaleManual()}>
+          <Portal mount={widgetHost()!}>
+            <button
+              type="button"
+              class="klinecharts-pro-price-auto"
+              title="가격 자동 맞춤 (가격축 더블클릭)"
+              onClick={autoFitPrice}
+            >
+              자동
+            </button>
+          </Portal>
+        </Show>
         <Show when={scrolledBack() && !replayActive()}>
           <button
             type="button"
@@ -2349,6 +2390,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           canStartReplay={session.bars.length >= 30 && !replayActive()}
           onClose={() => setContextMenu(prev => ({ ...prev, visible: false }))}
           onResetView={resetChartView}
+          onAutoPriceFit={autoFitPrice}
           onAddPriceAlert={price => addAlertQuick(price, '우클릭 빠른 알림')}
           onAddTrendlineAlert={addTrendlineAlert}
           onDrawHorizontalLine={(price, timestamp) => {

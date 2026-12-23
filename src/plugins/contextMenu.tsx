@@ -53,6 +53,7 @@ export interface ChartContextMenuProps {
   canStartReplay: boolean
   onClose: () => void
   onResetView: () => void
+  onAutoPriceFit: () => void
   onAddPriceAlert: (price: number, condition: 'above' | 'below') => void
   onAddTrendlineAlert: (overlayId: string, bound?: ChannelBound) => void
   onDrawHorizontalLine: (price: number, timestamp?: number) => void
@@ -212,7 +213,7 @@ const ChartContextMenu: Component<ChartContextMenuProps> = props => {
               <span class="ctx-sub">{formattedPrice()}</span>
             </Show>
           </div>
-          <button type="button" class="ctx-item" onClick={() => runAction(props.onResetView)}>
+          <button type="button" class="ctx-item" onClick={() => runAction(props.onAutoPriceFit)}>
             <span class="ctx-label">자동 가격 맞춤 (Auto)</span>
             <span class="ctx-shortcut">더블클릭</span>
           </button>
